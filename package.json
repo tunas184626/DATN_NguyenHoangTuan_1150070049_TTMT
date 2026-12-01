@@ -19,6 +19,7 @@
     "lint:backend": "npm --prefix backend run lint",
     "db:migrate": "npm --prefix backend run db:migrate",
     "db:seed": "npm --prefix backend run db:seed",
+    "setup:auth": "node scripts/setup-auth.js",
     "supabase:check": "npm --prefix backend run supabase:check"
   },
   "dependencies": {

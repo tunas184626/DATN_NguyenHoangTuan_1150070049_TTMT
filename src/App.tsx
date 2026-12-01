@@ -24,6 +24,7 @@ import {
   Gauge,
   Layers,
   ListChecks,
+  LogIn,
   LogOut,
   LocateFixed,
   MapPin,
@@ -1548,18 +1549,23 @@ function Topbar({
         ))}
       </nav>
 
-      {userEmail && (
-        <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 xl:flex">
-          <div className="max-w-32">
-            <p className="truncate text-xs font-semibold text-slate-700">{userEmail}</p>
-            <p className="text-[11px] text-slate-400">Người dùng</p>
-          </div>
-          {onSignOut && (
-            <button type="button" onClick={onSignOut} className="ghost-btn h-8 w-8 !px-0" title="Đăng xuất" aria-label="Đăng xuất">
-              <LogOut className="size-4" />
-            </button>
+      {onSignOut ? (
+        <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 md:flex">
+          {userEmail && (
+            <div className="hidden max-w-32 xl:block">
+              <p className="truncate text-xs font-semibold text-slate-700">{userEmail}</p>
+              <p className="text-[11px] text-slate-400">Người dùng</p>
+            </div>
           )}
+          <button type="button" onClick={onSignOut} className="ghost-btn h-8 w-8 !px-0" title="Đăng xuất" aria-label="Đăng xuất">
+            <LogOut className="size-4" />
+          </button>
         </div>
+      ) : (
+        <a href="/login" className="ghost-btn h-8 shrink-0 text-xs" aria-label="Đăng nhập" title="Đăng nhập">
+          <LogIn className="size-4" aria-hidden="true" />
+          <span className="hidden sm:inline">Đăng nhập</span>
+        </a>
       )}
 
       <nav className="fixed bottom-[max(.75rem,env(safe-area-inset-bottom))] left-1/2 z-[1300] flex -translate-x-1/2 items-center rounded-xl border border-water-100 bg-white p-1 shadow-sm md:hidden" aria-label="Điều hướng chính">
@@ -2954,6 +2960,13 @@ function WebGISDashboardPage() {
 
 function App() {
   const { configured, loading, user, profileError, signOut } = useAuth()
+  const atLogin = /^\/login\/?$/.test(window.location.pathname)
+
+  useEffect(() => {
+    if (atLogin && configured && user && !loading && !profileError) {
+      window.history.replaceState(window.history.state, '', '/')
+    }
+  }, [atLogin, configured, user, loading, profileError])
 
   if (loading) {
     return (
@@ -2966,7 +2979,7 @@ function App() {
     )
   }
 
-  if (configured && !user) return <LoginPage />
+  if ((configured || atLogin) && !user) return <LoginPage />
   if (configured && profileError) {
     return (
       <main className="flex h-full items-center justify-center bg-slate-950 p-4 text-white">

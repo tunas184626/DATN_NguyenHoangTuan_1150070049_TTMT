@@ -64,6 +64,9 @@
 .login-welcome-icon > span { position: absolute; right: -4px; bottom: -3px; display: grid; width: 19px; height: 19px; place-items: center; border: 3px solid #f9faf7; border-radius: 50%; color: #fff; background: #2a7455; }
 .login-form-heading h2 { margin: 12px 0 11px; color: #1c3027; font-size: clamp(27px, 2.5vw, 34px); font-weight: 650; line-height: 1.3; letter-spacing: -.045em; }
 .login-form { display: grid; gap: 21px; margin-top: 32px; }
+.login-form[hidden] { display: none; }
+.login-local-link { display: inline-flex; align-items: center; gap: 8px; margin-top: 21px; color: #176b50; font-size: 13px; font-weight: 600; }
+.login-local-link:hover { text-decoration: underline; }
 .login-field > label { display: block; margin-bottom: 9px; color: #31493c; font-size: 12px; font-weight: 600; }
 .login-input-wrap { position: relative; }
 .login-input-wrap input { display: block; width: 100%; height: 51px; padding: 0 46px 0 43px; border: 1px solid #dce3d9; border-radius: 9px; outline: none; color: #213d30; background: #fff; font: inherit; font-size: 13px; line-height: normal; transition: border-color .2s, box-shadow .2s, background .2s; }

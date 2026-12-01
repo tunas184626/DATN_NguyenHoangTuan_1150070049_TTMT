@@ -3,7 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 const supabaseUrl = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim()
 const publishableKey = String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim()
 
-export const isAuthConfigured = Boolean(supabaseUrl && publishableKey)
+export const isAuthConfigured = Boolean(
+  supabaseUrl && supabaseUrl !== 'https://your-project.supabase.co' &&
+  publishableKey && publishableKey !== 'sb_publishable_your_key',
+)
 
 let clientPromise: Promise<SupabaseClient | null> | undefined
 

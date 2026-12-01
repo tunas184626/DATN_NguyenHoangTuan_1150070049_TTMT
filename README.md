@@ -87,6 +87,8 @@ npm --prefix backend run test:db
 
 Không commit `.env`, password database hoặc Supabase secret/service-role key. Backend hỗ trợ `AUTH_MODE=supabase` và xác minh access token bằng JWKS; local development mặc định dùng `AUTH_MODE=disabled`.
 
+Để thử đăng nhập với PostGIS local, chạy `npm run setup:auth` tại thư mục gốc. Dán **Project URL** và **Publishable key** từ nút **Connect** của project Supabase. Lệnh cập nhật `.env` và `backend/.env` theo project đã chọn. Khởi động lại frontend và backend, rồi mở `http://localhost:5173/login`. Dùng một tài khoản có trong Supabase Authentication và cấp vai trò theo bước 5 bên dưới để mở phần Quản lý.
+
 Để bật đăng nhập:
 
 1. Tạo `.env` từ `.env.example`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_PUBLISHABLE_KEY` lấy từ Supabase **Connect**.

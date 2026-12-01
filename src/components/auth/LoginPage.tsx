@@ -59,7 +59,7 @@ function WaterNetwork() {
 }
 
 export default function LoginPage() {
-  const { signIn } = useAuth()
+  const { configured, signIn } = useAuth()
   const id = useId()
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -130,9 +130,15 @@ export default function LoginPage() {
             <h2 id={`${id}-title`}>Đăng nhập</h2>
           </header>
 
+          {!configured && (
+            <div className="login-error" role="status">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>Đăng nhập chưa được cấu hình trên máy này. Chạy <code>npm run setup:auth</code> trong thư mục dự án, rồi khởi động lại ứng dụng.</span>
+            </div>
+          )}
           {error && <div id={`${id}-error`} className="login-error" role="alert"><AlertCircle size={18} aria-hidden="true" /><span>{error}</span></div>}
 
-          <form onSubmit={handleSubmit} noValidate aria-busy={submitting} className="login-form">
+          <form hidden={!configured} onSubmit={handleSubmit} noValidate aria-busy={submitting} className="login-form">
             <div className="login-field">
               <label htmlFor={`${id}-email`}>Email</label>
               <div className="login-input-wrap">
@@ -166,10 +172,11 @@ export default function LoginPage() {
             <span className="login-sr-only" role="status">{submitting ? 'Đang đăng nhập, vui lòng chờ.' : ''}</span>
           </form>
 
-          <details className="login-help">
+          <details className="login-help" hidden={!configured}>
             <summary>Hỗ trợ<span aria-hidden="true">+</span></summary>
             <p>Liên hệ quản trị viên để cấp tài khoản hoặc đặt lại mật khẩu.</p>
           </details>
+          {!configured && <a className="login-local-link" href="/">Mở bản đồ local <ArrowRight size={16} aria-hidden="true" /></a>}
         </div>
       </section>
     </main>
