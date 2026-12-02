@@ -777,7 +777,7 @@ export function AssetFormModal({ mode, feature, onClose, onSubmit }: AssetFormMo
                 <div className="flex items-stretch gap-3">
                   <label className="min-w-0 flex-1">
                     <span className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
-                      <span>Ảnh minh họa (URL)</span>
+                      <span>Đường dẫn ảnh công trình</span>
                       <div className="flex items-center gap-2">
                         {showImagePreview && (
                           <a

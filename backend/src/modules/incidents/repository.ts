@@ -118,7 +118,8 @@ export async function listIncidents(query: ListIncidentsQuery) {
   if (query.queue === 'overdue') conditions.push("i.status <> 'resolved' and i.due_at < now()")
   if (query.queue === 'high_priority') conditions.push("i.status <> 'resolved' and i.severity = 'high'")
   if (query.queue === 'in_progress') conditions.push("i.status = 'in_progress'")
-  if (query.status) conditions.push(`i.status = ${add(query.status)}`)
+  if (query.status === 'open') conditions.push("i.status <> 'resolved'")
+  else if (query.status) conditions.push(`i.status = ${add(query.status)}`)
   if (query.severity) conditions.push(`i.severity = ${add(query.severity)}`)
   if (query.search) {
     const pattern = add(`%${query.search.replace(/[\\%_]/g, '\\$&')}%`)

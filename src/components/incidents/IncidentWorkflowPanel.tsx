@@ -258,13 +258,13 @@ export function IncidentWorkflowPanel({
       </section>
 
       {/* 2. Workflow State & Transition Card */}
-      <section className="overflow-hidden rounded-xl border border-water-200/80 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-water-100 bg-water-50/70 px-3 py-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-water-900">
-            <CheckCircle2 className="size-3.5 text-water-600" />
+      <section className="overflow-hidden rounded-xl border border-teal-200 border-l-4 border-l-teal-600 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-teal-100 bg-teal-50/90 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-900">
+            <CheckCircle2 className="size-3.5 text-teal-600" />
             Quy trình xử lý
           </span>
-          <span className="text-[11px] font-semibold text-water-700">
+          <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10.5px] font-bold text-teal-800 ring-1 ring-teal-200/70">
             Bước {currentStepIndex + 1}/{WORKFLOW_STEPS.length}
           </span>
         </div>
@@ -295,73 +295,119 @@ export function IncidentWorkflowPanel({
             })}
           </div>
 
-          <div>
-            <textarea
-              className="field-textarea min-h-20 text-xs"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              maxLength={2000}
-              placeholder="Ghi kết quả khắc phục, lý do chuyển trạng thái hoặc cảnh báo…"
-            />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Bắt buộc ghi kết quả khi hoàn tất, lý do khi mở lại hoặc nâng mức cảnh báo.
-            </p>
-          </div>
+          {isResolved ? (
+            <div className="space-y-2.5">
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2.5 text-emerald-900">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold">Sự cố đã hoàn tất xử lý</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-800/90">
+                    Hồ sơ đã đóng
+                    {incident.properties.resolvedAt
+                      ? ` lúc ${new Date(incident.properties.resolvedAt).toLocaleString('vi-VN')}`
+                      : ''}
+                    . Không cần thao tác thêm.
+                  </p>
+                </div>
+              </div>
 
-          {needsAssigneeBeforeStart && (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
-              Cần phân công người phụ trách trước khi chuyển sang Đang xử lý.
-            </p>
+              <details className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-2">
+                <summary className="cursor-pointer select-none rounded text-[11px] font-semibold text-slate-600 outline-none transition hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-teal-500">
+                  Mở lại sự cố (chỉ dùng khi sự cố phát sinh lại)
+                </summary>
+                <div className="mt-2 space-y-2">
+                  <textarea
+                    className="field-textarea min-h-16 bg-white text-xs"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    maxLength={2000}
+                    placeholder="Nhập lý do cần mở lại sự cố…"
+                  />
+                  <button
+                    type="button"
+                    disabled={Boolean(busy) || !note.trim()}
+                    className="ghost-btn min-h-8 w-full justify-center text-xs font-semibold text-amber-800 hover:border-amber-300 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => void run('status-in_progress', async () => {
+                      await onTransition('in_progress', note)
+                      setNote('')
+                    })}
+                  >
+                    {busy === 'status-in_progress' ? 'Đang mở lại...' : 'Xác nhận mở lại sự cố'}
+                  </button>
+                </div>
+              </details>
+            </div>
+          ) : (
+            <>
+              <div>
+                <textarea
+                  className="field-textarea min-h-20 text-xs"
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  maxLength={2000}
+                  placeholder="Ghi kết quả khắc phục, lý do chuyển trạng thái hoặc cảnh báo…"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Bắt buộc ghi kết quả khi hoàn tất hoặc nâng mức cảnh báo.
+                </p>
+              </div>
+
+              {needsAssigneeBeforeStart && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+                  Cần phân công người phụ trách trước khi chuyển sang Đang xử lý.
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {NEXT_ACTIONS[incident.properties.status].map((action) => {
+                  const disabled = Boolean(busy)
+                    || (action.status === 'resolved' && !note.trim())
+                    || (action.status === 'in_progress' && needsAssigneeBeforeStart)
+
+                  const buttonClass = action.status === 'resolved'
+                    ? 'inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
+                    : action.status === 'in_progress' && incident.properties.status === 'new'
+                      ? 'primary-btn min-h-9 flex-1 justify-center text-xs font-bold'
+                      : 'ghost-btn min-h-9 flex-1 justify-center text-xs font-semibold'
+
+                  return (
+                    <button
+                      key={action.status}
+                      type="button"
+                      disabled={disabled}
+                      title={action.status === 'in_progress' && needsAssigneeBeforeStart
+                        ? 'Phân công người phụ trách trước khi bắt đầu xử lý'
+                        : undefined}
+                      className={buttonClass}
+                      onClick={() => void run(`status-${action.status}`, async () => {
+                        await onTransition(action.status, note)
+                        setNote('')
+                      })}
+                    >
+                      <CheckCircle2 className="size-3.5 shrink-0" />
+                      {busy === `status-${action.status}` ? 'Đang cập nhật...' : action.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
           )}
-
-          <div className="flex flex-wrap gap-2">
-            {NEXT_ACTIONS[incident.properties.status].map((action) => {
-              const disabled = Boolean(busy)
-                || ((action.status === 'resolved' || incident.properties.status === 'resolved') && !note.trim())
-                || (action.status === 'in_progress' && needsAssigneeBeforeStart)
-
-              const buttonClass = action.status === 'resolved'
-                ? 'inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
-                : action.status === 'in_progress' && incident.properties.status === 'new'
-                  ? 'primary-btn min-h-9 flex-1 justify-center text-xs font-bold'
-                  : 'ghost-btn min-h-9 flex-1 justify-center text-xs font-semibold'
-
-              return (
-                <button
-                  key={action.status}
-                  type="button"
-                  disabled={disabled}
-                  title={action.status === 'in_progress' && needsAssigneeBeforeStart
-                    ? 'Phân công người phụ trách trước khi bắt đầu xử lý'
-                    : undefined}
-                  className={buttonClass}
-                  onClick={() => void run(`status-${action.status}`, async () => {
-                    await onTransition(action.status, note)
-                    setNote('')
-                  })}
-                >
-                  <CheckCircle2 className="size-3.5 shrink-0" />
-                  {busy === `status-${action.status}` ? 'Đang cập nhật...' : action.label}
-                </button>
-              )
-            })}
-          </div>
         </div>
       </section>
 
       {/* 3. Assignee Card */}
       {canAssign && (
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-              <UserRoundCheck className="size-3.5 text-emerald-600" />
+        <section className="overflow-hidden rounded-xl border border-indigo-200 border-l-4 border-l-indigo-500 bg-white shadow-sm">
+          <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/80 px-3 py-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-950">
+              <UserRoundCheck className="size-3.5 text-indigo-600" />
               Phân công xử lý
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                 incident.properties.assignedTo
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-amber-50 text-amber-700'
+                  ? 'bg-white text-indigo-700 ring-1 ring-indigo-200'
+                  : 'bg-amber-100 text-amber-800'
               }`}
             >
               {incident.properties.assignedTo || 'Chưa phân công'}
@@ -393,13 +439,13 @@ export function IncidentWorkflowPanel({
       )}
 
       {/* 4. Linked Assets Card */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-            <Link2 className="size-3.5 text-water-600" />
+      <section className="overflow-hidden rounded-xl border border-sky-200 border-l-4 border-l-sky-500 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-sky-100 bg-sky-50/80 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-950">
+            <Link2 className="size-3.5 text-sky-600" />
             Tài sản liên quan
           </span>
-          <span className="rounded-full bg-water-50 px-2 py-0.5 text-[10px] font-bold text-water-800">
+          <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-sky-800 ring-1 ring-sky-200">
             {selectedAssetIds.length} tài sản
           </span>
         </div>
@@ -479,13 +525,13 @@ export function IncidentWorkflowPanel({
       </section>
 
       {/* 5. Field Photos Card */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-            <ImagePlus className="size-3.5 text-teal-600" />
+      <section className="overflow-hidden rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/80 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-950">
+            <ImagePlus className="size-3.5 text-amber-600" />
             Hình ảnh hiện trường
           </span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+          <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-amber-800 ring-1 ring-amber-200">
             {attachments.length} ảnh
           </span>
         </div>
@@ -544,14 +590,14 @@ export function IncidentWorkflowPanel({
       </section>
 
       {/* 6. Comments & Activity Timeline Card */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-            <History className="size-3.5 text-indigo-600" />
+      <section className="overflow-hidden rounded-xl border border-violet-200 border-l-4 border-l-violet-500 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-violet-100 bg-violet-50/80 px-3 py-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-950">
+            <History className="size-3.5 text-violet-600" />
             Trao đổi &amp; Nhật ký hoạt động
           </span>
           {loadedKey === loadKey && (
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+            <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-bold text-violet-800 ring-1 ring-violet-200">
               {history.length} mục
             </span>
           )}

@@ -1,105 +1,203 @@
-import { BarChart3, LayoutGrid, Map, Search } from 'lucide-react'
+import {
+  BarChart3, ClipboardList, Droplets, Layers, ListChecks, LogIn, LogOut, MapPin, Plus,
+  Search, TriangleAlert, Wrench, X,
+} from 'lucide-react'
+import type { AuthContextValue } from '../../auth/AuthContext'
 import type { ViewMode } from '../../types/gis'
+import './topbar.css'
 
-export interface SearchResultItem {
+type WorkspaceRole = NonNullable<AuthContextValue['profile']>['role'] | 'guest'
+
+export interface TopbarSearchResult {
   id: string
   label: string
   meta: string
 }
 
 interface TopbarProps {
-  viewMode: ViewMode
-  onViewModeChange: (mode: ViewMode) => void
   searchQuery: string
   onSearchQueryChange: (value: string) => void
-  searchResults: SearchResultItem[]
-  onSelectSearchResult: (id: string) => void
+  results: TopbarSearchResult[]
+  onSelectResult: (id: string) => void
+  viewMode: ViewMode
+  onViewModeChange: (mode: ViewMode) => void
+  openIncidentCount: number
+  onOpenIncidents: () => void
+  hasUrgentIncident?: boolean
+  userEmail?: string
+  role?: WorkspaceRole
+  onAddAsset?: () => void
+  onReportIncident?: () => void
+  onSignOut?: () => void
 }
 
-const VIEW_OPTIONS: Array<{
-  id: ViewMode
-  label: string
-  icon: typeof Map
-}> = [
-  { id: 'map', label: 'Bản đồ', icon: Map },
-  { id: 'manage', label: 'Quản lý', icon: LayoutGrid },
-  { id: 'report', label: 'Bao cao', icon: BarChart3 },
-]
+const ROLE_DISPLAY = {
+  admin: { title: 'Điều hành', roleLabel: 'Quản trị viên', workLabel: 'Điều phối', Mark: null, WorkIcon: ListChecks },
+  manager: { title: 'Vận hành', roleLabel: 'Quản lý', workLabel: 'Điều phối', Mark: Layers, WorkIcon: ListChecks },
+  technician: { title: 'Hiện trường', roleLabel: 'Kỹ thuật viên', workLabel: 'Công việc', Mark: Wrench, WorkIcon: ClipboardList },
+  guest: { title: 'Hạ tầng cấp nước', roleLabel: 'Khách', workLabel: 'Quản lý', Mark: Droplets, WorkIcon: ListChecks },
+} as const
 
 export function Topbar({
-  viewMode,
-  onViewModeChange,
   searchQuery,
   onSearchQueryChange,
-  searchResults,
-  onSelectSearchResult,
+  results,
+  onSelectResult,
+  viewMode,
+  onViewModeChange,
+  openIncidentCount,
+  onOpenIncidents,
+  hasUrgentIncident = false,
+  userEmail,
+  role = 'guest',
+  onAddAsset,
+  onReportIncident,
+  onSignOut,
 }: TopbarProps) {
+  const { title, roleLabel, workLabel, Mark, WorkIcon } = ROLE_DISPLAY[role]
+  const fieldWorkspace = role === 'technician'
+  const primaryAction = fieldWorkspace ? onReportIncident : onAddAsset
+  const primaryActionLabel = fieldWorkspace ? 'Ghi nhận sự cố' : 'Thêm tài sản'
+  const PrimaryActionIcon = fieldWorkspace ? TriangleAlert : Plus
+  const views = [
+    { mode: 'map', label: 'Bản đồ', Icon: MapPin },
+    { mode: 'manage', label: workLabel, Icon: WorkIcon },
+    { mode: 'report', label: 'Báo cáo', Icon: BarChart3 },
+  ] as const
+  const hasSearchQuery = searchQuery.trim().length > 0
+  const incidentBadgeLabel = openIncidentCount > 99 ? '99+' : openIncidentCount
+  const openIncidentsLabel = `Xem ${openIncidentCount} sự cố đang mở`
+  const userInitial = (userEmail?.trim()[0] ?? 'U').toLocaleUpperCase('vi')
+
   return (
-    <header className="panel relative z-[900] mx-3 mt-3 flex h-[74px] items-center gap-4 px-4 lg:px-6">
-      <div>
-        <p className="font-display text-[26px] uppercase leading-none tracking-wide text-water-800">
-          WebGIS
-        </p>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-water-600">
-          Quản lý hệ thống cấp nước
-        </p>
-      </div>
+    <header className="workspace-topbar" data-role={role}>
+      <button type="button" className="workspace-topbar__brand" onClick={() => onViewModeChange('map')}>
+        <span className="workspace-topbar__mark" aria-hidden="true">
+          {Mark ? <Mark size={22} strokeWidth={1.8} /> : <span className="workspace-topbar__drop" />}
+        </span>
+        <span className="workspace-topbar__title">{title}</span>
+      </button>
 
-      <div className="relative ml-auto w-full max-w-[430px]">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-        <input
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.target.value)}
-          placeholder="Tìm đối tượng: Đức Hòa, D300, SC-001..."
-          className="field-input h-10 pl-9"
-          type="search"
-        />
-
-        {searchQuery.trim().length > 0 && (
-          <div className="absolute left-0 right-0 top-12 max-h-64 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-            {searchResults.length === 0 ? (
-              <p className="px-3 py-4 text-sm text-slate-500">Không tìm thấy đối tượng phù hợp.</p>
-            ) : (
-              <ul className="space-y-1">
-                {searchResults.map((result) => (
-                  <li key={result.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectSearchResult(result.id)}
-                      className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-water-50"
-                    >
-                      <p className="text-sm font-semibold text-slate-700">{result.label}</p>
-                      <p className="text-xs text-slate-500">{result.meta}</p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="hidden items-center gap-1 rounded-xl border border-water-100 bg-water-50 p-1 md:flex">
-        {VIEW_OPTIONS.map((option) => {
-          const Icon = option.icon
-          const active = option.id === viewMode
-
+      <nav className="workspace-topbar__nav" aria-label="Điều hướng chính">
+        {views.map(({ mode, label, Icon }) => {
+          const showBadge = mode === 'manage' && openIncidentCount > 0
           return (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => onViewModeChange(option.id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                active
-                  ? 'bg-white text-water-700 shadow-sm'
-                  : 'text-water-700/80 hover:bg-white/70'
-              }`}
+            <div
+              key={mode}
+              className="workspace-topbar__nav-item"
+              data-has-count={showBadge || undefined}
             >
-              <Icon className="size-4" />
-              {option.label}
-            </button>
+              <button
+                type="button"
+                className="workspace-topbar__tab"
+                aria-current={viewMode === mode ? 'page' : undefined}
+                onClick={() => onViewModeChange(mode)}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+              {showBadge && (
+                <button
+                  type="button"
+                  className="workspace-topbar__incident-shortcut"
+                  aria-label={openIncidentsLabel}
+                  title={openIncidentsLabel}
+                  onClick={onOpenIncidents}
+                >
+                  <span key={openIncidentCount} className="workspace-topbar__count" data-urgent={hasUrgentIncident} aria-hidden="true">
+                    {hasUrgentIncident && <TriangleAlert size={12} />}
+                    {incidentBadgeLabel}
+                  </span>
+                </button>
+              )}
+            </div>
           )
         })}
+      </nav>
+
+      {viewMode === 'map' && (
+        <div className="workspace-topbar__search" role="search" aria-label="Bản đồ">
+          <Search className="workspace-topbar__search-icon" size={17} aria-hidden="true" />
+          <input
+            aria-label="Tìm kiếm trên bản đồ"
+            placeholder="Tìm công trình, tuyến ống, mã…"
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') onSearchQueryChange('')
+            }}
+          />
+          {hasSearchQuery && (
+            <>
+              <button
+                type="button"
+                className="workspace-topbar__clear"
+                onClick={() => onSearchQueryChange('')}
+                aria-label="Xóa tìm kiếm"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+              <div className="workspace-topbar__results">
+                {results.length === 0 ? (
+                  <p role="status">Không tìm thấy đối tượng phù hợp.</p>
+                ) : (
+                  <ul aria-label="Kết quả tìm kiếm">
+                    {results.map((item, index) => (
+                      <li key={`${item.id}-${index}`}>
+                        <button type="button" onClick={() => onSelectResult(item.id)}>
+                          <span>{item.label}</span>
+                          <small>{item.meta}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="workspace-topbar__tools">
+        {primaryAction && (
+          <button
+            type="button"
+            className="workspace-topbar__action"
+            onClick={primaryAction}
+            aria-label={primaryActionLabel}
+            title={primaryActionLabel}
+          >
+            <PrimaryActionIcon size={17} aria-hidden="true" />
+            <span>{primaryActionLabel}</span>
+          </button>
+        )}
+        {onSignOut ? (
+          <div className="workspace-topbar__account">
+            <span className="workspace-topbar__avatar" title={userEmail} aria-hidden="true">
+              {userInitial}
+            </span>
+            {userEmail && (
+              <div className="workspace-topbar__identity">
+                <p title={userEmail}>{userEmail}</p>
+                <small>{roleLabel}</small>
+              </div>
+            )}
+            <button
+              type="button"
+              className="workspace-topbar__sign-out"
+              title="Đăng xuất"
+              aria-label="Đăng xuất"
+              onClick={onSignOut}
+            >
+              <LogOut size={17} aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <a className="workspace-topbar__sign-in" href="/login">
+            <LogIn size={17} aria-hidden="true" />
+            Đăng nhập
+          </a>
+        )}
       </div>
     </header>
   )

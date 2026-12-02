@@ -6,7 +6,7 @@ export const incidentStatuses = ['new', 'in_progress', 'resolved'] as const
 
 export const listIncidentsQuerySchema = z.object({
   queue: z.enum(['unassigned', 'overdue', 'high_priority', 'in_progress']).optional(),
-  status: z.enum(incidentStatuses).optional(),
+  status: z.enum([...incidentStatuses, 'open']).optional(),
   severity: z.enum(incidentSeverities).optional(),
   search: z.string().trim().max(100).optional(),
   sort: z.enum(['reported', 'priority']).default('reported'),

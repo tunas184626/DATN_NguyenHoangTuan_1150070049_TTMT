@@ -102,10 +102,6 @@
 .cad-workbench button:focus-visible { outline: 2px solid #3d8a66; outline-offset: 3px; }
 .cad-workbench button { cursor: pointer; }
 .cad-workspace { background: #f1f4ef; }
-.cad-workspace > header { border-color: #dbe5dc; box-shadow: 0 1px 6px #24482c03; }
-.cad-workspace > header > div:first-child > p:first-child { color: #28664a; }
-.cad-workspace > header > div:first-child > p:last-child { display: none; }
-.cad-workspace > header input { border-color: #dce5da; background: #f8faf6; }
 .cad-layer-sidebar > div { border-color: #dbe5dc; border-radius: 14px; }
 .cad-layer-sidebar { transition: width .22s ease; }
 .cad-selection-panel { animation: cad-panel-in .24s ease-out both; }

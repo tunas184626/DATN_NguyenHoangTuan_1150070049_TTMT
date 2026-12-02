@@ -22,6 +22,7 @@ import type { AssetFeature, AssetType } from '../../types/gis'
 import { assetTypeToLayerKey, LAYER_COLORS, mapFeatureTypeLabel } from '../../utils/asset'
 import { getAssetStatusMeta } from '../../utils/status'
 import { isLocalDraft } from '../../services/localDraftStore'
+import { AssetVisualPreview } from './AssetVisualPreview'
 
 interface AssetDetailTabsProps {
   asset: AssetFeature
@@ -57,7 +58,6 @@ function formatDate(value: string): string {
 export function AssetDetailTabs({ asset, onUpdate, onReport }: AssetDetailTabsProps) {
   const [tab, setTab] = useState<AssetTab>('information')
   const [copiedId, setCopiedId] = useState(false)
-  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
 
   const props = asset.properties
   const status = getAssetStatusMeta(props.status)
@@ -73,9 +73,6 @@ export function AssetDetailTabs({ asset, onUpdate, onReport }: AssetDetailTabsPr
     props.area ? { key: 'area', label: 'Diện tích', value: props.area, icon: MapIcon } : null,
     props.volume ? { key: 'volume', label: 'Dung tích', value: props.volume, icon: Waves } : null,
   ].filter((item): item is NonNullable<typeof item> => item !== null)
-
-  const imageUrl = props.imageUrl?.trim() || ''
-  const showImage = Boolean(imageUrl && failedImageUrl !== imageUrl)
 
   const handleCopyId = async () => {
     try {
@@ -169,25 +166,7 @@ export function AssetDetailTabs({ asset, onUpdate, onReport }: AssetDetailTabsPr
       {/* Scrollable Content */}
       {tab === 'information' ? (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5" role="tabpanel">
-          {/* Ảnh minh họa */}
-          {showImage && (
-            <div className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm">
-              <img
-                src={imageUrl}
-                alt={props.name}
-                onError={() => setFailedImageUrl(imageUrl)}
-                className="h-40 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
-              />
-              <a
-                href={imageUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-white/40 bg-slate-900/75 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition hover:bg-slate-900"
-              >
-                Xem ảnh <ExternalLink className="size-3" />
-              </a>
-            </div>
-          )}
+          <AssetVisualPreview asset={asset} />
 
           {/* Thông số kỹ thuật nổi bật */}
           {technicalSpecs.length > 0 && (

@@ -5,26 +5,27 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Inbox,
+  Layers,
   MapPin,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   X,
 } from 'lucide-react'
 import type {
   AnyMapFeature,
   AssetFeature,
-  AssetStatus,
   AssetType,
   DataSourceState,
   IncidentFeature,
-  IncidentWorkflowStatus,
   LayerDataState,
 } from '../../types/gis'
 import { ASSET_TYPE_LABELS, formatAssetType } from '../../utils/asset'
 import { loadOperationsFeature, loadOperationsPage, loadOperationsSummary } from '../../services/operationsService'
-import type { FeaturePage, IncidentWorkQueue, OperationsSummary } from '../../types/operations'
+import type { FeaturePage, IncidentWorkQueue, OperationsSummary, WorkspaceStatus } from '../../types/operations'
 import { WorkRecordPanel, type WorkRecordActions } from './WorkRecordPanel'
 import { AssetQualityWorkspace } from './AssetQualityWorkspace'
 import { matchesWorkQueue } from './workQueues'
@@ -35,11 +36,11 @@ import { formatIncidentType, getAssetStatusMeta } from '../../utils/status'
 import './work-queue.css'
 
 type WorkspaceTab = 'work' | 'assets' | 'incidents' | 'quality'
-type WorkspaceStatus = 'all' | AssetStatus | IncidentWorkflowStatus
 
 interface OperationsWorkspaceProps extends WorkRecordActions {
   data: LayerDataState
   dataSource: DataSourceState | null
+  initiallyOpenIncidents?: boolean
   onAddAsset: () => void
   onAddIncident: () => void
   onOpenFeature: (feature: AnyMapFeature) => void
@@ -48,11 +49,11 @@ interface OperationsWorkspaceProps extends WorkRecordActions {
 
 const PAGE_SIZE = 20
 
-const TABS: Array<{ key: WorkspaceTab; label: string }> = [
-  { key: 'work', label: 'Hàng đợi' },
-  { key: 'assets', label: 'Tài sản' },
-  { key: 'incidents', label: 'Sự cố' },
-  { key: 'quality', label: 'Chất lượng hồ sơ' },
+const TABS: Array<{ key: WorkspaceTab; label: string; icon: typeof Inbox }> = [
+  { key: 'work', label: 'Hàng đợi', icon: Inbox },
+  { key: 'assets', label: 'Tài sản', icon: Layers },
+  { key: 'incidents', label: 'Sự cố', icon: AlertTriangle },
+  { key: 'quality', label: 'Chất lượng hồ sơ', icon: ShieldCheck },
 ]
 
 const ASSET_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
@@ -65,6 +66,7 @@ const ASSET_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
 
 const INCIDENT_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
   { value: 'all', label: 'Tất cả trạng thái' },
+  { value: 'open', label: 'Đang mở' },
   { value: 'new', label: 'Mới ghi nhận' },
   { value: 'in_progress', label: 'Đang xử lý' },
   { value: 'resolved', label: 'Đã xử lý' },
@@ -169,6 +171,7 @@ function AssetRow({
 export function OperationsWorkspace({
   data,
   dataSource,
+  initiallyOpenIncidents = false,
   onAddAsset,
   onAddIncident,
   onOpenFeature,
@@ -176,6 +179,7 @@ export function OperationsWorkspace({
   ...recordActions
 }: OperationsWorkspaceProps) {
   const [tab, setTab] = useState<WorkspaceTab>(() => {
+    if (initiallyOpenIncidents) return 'incidents'
     try {
       const saved = sessionStorage.getItem('webgis-manage-tab-v1')
       if (saved === 'work' || saved === 'assets' || saved === 'incidents' || saved === 'quality') return saved
@@ -190,7 +194,7 @@ export function OperationsWorkspace({
   const [queue, setQueue] = useState<IncidentWorkQueue>('unassigned')
   const [selectedRecord, setSelectedRecord] = useState<AnyMapFeature | null>(null)
   const [query, setQuery] = useState('')
-  const [status, setStatus] = useState<WorkspaceStatus>('all')
+  const [status, setStatus] = useState<WorkspaceStatus>(initiallyOpenIncidents ? 'open' : 'all')
   const [page, setPage] = useState(1)
   const deferredQuery = useDeferredValue(query)
   const [assetType, setAssetType] = useState<'all' | AssetType>('all')
@@ -266,11 +270,11 @@ export function OperationsWorkspace({
     const normalizedQuery = normalizeSearchValue(deferredQuery)
     const source: AnyMapFeature[] = tab === 'assets' || tab === 'quality' ? assets : incidents
     return source
-      .filter((feature) =>
-        tab === 'work'
-          ? matchesWorkQueue(feature as IncidentFeature, queue)
-          : status === 'all' || feature.properties.status === status,
-      )
+      .filter((feature) => {
+        if (tab === 'work') return matchesWorkQueue(feature as IncidentFeature, queue)
+        if (status === 'open') return feature.properties.type === 'incident' && feature.properties.status !== 'resolved'
+        return status === 'all' || feature.properties.status === status
+      })
       .filter((feature) => tab !== 'assets' || assetType === 'all' || feature.properties.type === assetType)
       .filter((feature) => matchesSearch(feature, normalizedQuery))
       .sort((left, right) => {
@@ -403,7 +407,7 @@ export function OperationsWorkspace({
       <div className="wq-container">
         <div className="wq-topbar">
           <nav className="wq-tabs" role="tablist" aria-label="Phân mục quản lý">
-            {TABS.map(({ key, label }) => {
+            {TABS.map(({ key, label, icon: TabIcon }) => {
               const tabCount = tabCountFor(key)
               return (
                 <button
@@ -414,6 +418,7 @@ export function OperationsWorkspace({
                   aria-current={tab === key ? 'page' : undefined}
                   onClick={() => changeTab(key)}
                 >
+                  <TabIcon size={15} className="wq-tab-icon" aria-hidden="true" />
                   <span>{label}</span>
                   {tabCount !== undefined && (
                     <span className={`wq-tab-count${key === 'work' && tabCount > 0 ? ' is-alert' : ''}`}>
@@ -427,11 +432,11 @@ export function OperationsWorkspace({
 
           <div className="wq-header-actions">
             <button type="button" className="wq-secondary" onClick={onAddAsset}>
-              <Plus size={16} aria-hidden="true" />
+              <Plus size={15} strokeWidth={2.3} aria-hidden="true" />
               <span>Thêm tài sản</span>
             </button>
             <button type="button" className="wq-primary" onClick={onAddIncident}>
-              <AlertTriangle size={16} aria-hidden="true" />
+              <AlertTriangle size={15} strokeWidth={2.2} aria-hidden="true" />
               <span>Ghi nhận sự cố</span>
             </button>
           </div>
@@ -481,7 +486,7 @@ export function OperationsWorkspace({
               <section className="wq-list" aria-label={tab === 'assets' ? 'Danh sách tài sản' : 'Danh sách sự cố'}>
                 <div className="wq-list-toolbar">
                   <div className="wq-list-title">
-                    <h2>{tab === 'assets' ? 'Danh mục tài sản hạ tầng' : 'Tất cả sự cố cấp nước'}</h2>
+                    <h2>{tab === 'assets' ? 'Danh mục tài sản hạ tầng' : status === 'open' ? 'Sự cố đang mở' : 'Tất cả sự cố cấp nước'}</h2>
                     <span className="wq-list-count">
                       {loadingPage || (isSynchronized && !matchesRequest)
                         ? '—'

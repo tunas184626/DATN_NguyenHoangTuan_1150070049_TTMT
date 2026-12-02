@@ -2,7 +2,6 @@ import {
   AlarmClock,
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -215,26 +214,13 @@ export function WorkQueueView({
               title={item.hint}
               onClick={() => onQueueChange(item.key)}
             >
-              <span className="wq-card-top">
+              <span className="wq-card-left">
                 <span className="wq-card-icon">
-                  <Icon size={20} strokeWidth={2} aria-hidden="true" />
+                  <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
                 </span>
-                {isActive ? (
-                  <span className="wq-card-active-pill">
-                    <CheckCircle2 size={13} aria-hidden="true" />
-                    Đang xem
-                  </span>
-                ) : (
-                  <ArrowRight size={16} className="wq-card-arrow" aria-hidden="true" />
-                )}
+                <span className="wq-card-label">{item.label}</span>
               </span>
-              <span className="wq-card-bottom">
-                <span className="wq-card-copy">
-                  <span className="wq-card-label">{item.label}</span>
-                  <span className="wq-card-hint">{item.hint}</span>
-                </span>
-                <strong>{count?.toLocaleString('vi-VN') ?? '—'}</strong>
-              </span>
+              <strong>{count?.toLocaleString('vi-VN') ?? '—'}</strong>
             </button>
           )
         })}

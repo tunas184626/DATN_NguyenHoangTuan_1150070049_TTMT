@@ -1,7 +1,7 @@
 import type { AnyMapFeature, AssetStatus, AssetType, IncidentWorkflowStatus } from './gis'
 
 export type WorkspaceTab = 'assets' | 'incidents'
-export type WorkspaceStatus = 'all' | AssetStatus | IncidentWorkflowStatus
+export type WorkspaceStatus = 'all' | 'open' | AssetStatus | IncidentWorkflowStatus
 export type IncidentWorkQueue = 'unassigned' | 'overdue' | 'high_priority' | 'in_progress'
 export type AssetQualityFilter = 'technical' | 'address' | 'inspection' | 'maintenance'
 

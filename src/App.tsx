@@ -4,6 +4,7 @@ import { IncidentAlertMarkers } from './components/map/IncidentAlertMarkers'
 import { CadBlueprintDetailPanel } from './components/map/CadBlueprintDetailPanel'
 import { CadVectorDetailPanel } from './components/map/CadVectorDetailPanel'
 import { WorkspaceSettings } from './components/layout/WorkspaceSettings'
+import { Topbar, type TopbarSearchResult } from './components/layout/Topbar'
 import {
   LayerSidebar,
   type CadVectorGroupKey,
@@ -18,18 +19,13 @@ import { GeographicCadOverlay } from './components/map/GeographicCadOverlay'
 import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
-  BarChart3,
   Droplets,
   Factory,
   Gauge,
   Layers,
   ListChecks,
-  LogIn,
-  LogOut,
   LocateFixed,
-  MapPin,
   Route,
-  Search,
   Waves,
   X,
 } from 'lucide-react'
@@ -221,12 +217,6 @@ function loadStoredUiState(): StoredUiState {
   }
 }
 
-interface TopbarSearchResult {
-  id: string
-  label: string
-  meta: string
-}
-
 interface FlyToRequest {
   feature: AnyMapFeature
   zoom?: number
@@ -256,20 +246,6 @@ interface CadVectorViewPresetConfig {
   showDiameterLabels: boolean
   showUnknown: boolean
   fitStrategy: CadVectorViewPresetKey
-}
-
-interface TopbarProps {
-  searchQuery: string
-  onSearchQueryChange: (value: string) => void
-  results: TopbarSearchResult[]
-  onSelectResult: (id: string) => void
-  viewMode: ViewMode
-  onViewModeChange: (mode: ViewMode) => void
-  openIncidentCount: number
-  hasUrgentIncident?: boolean
-  userEmail?: string
-  userRoleLabel?: string
-  onSignOut?: () => void
 }
 
 interface DashboardCardsProps {
@@ -341,6 +317,8 @@ interface ToastState {
   message?: string
   tone?: ToastTone
   featureId?: string
+  targetView?: ViewMode
+  actionLabel?: string
 }
 
 function incidentStatusBadgeClass(status: IncidentWorkflowStatus): string {
@@ -1530,159 +1508,6 @@ function WebGISMapPanel({
   )
 }
 
-function Topbar({
-  searchQuery,
-  onSearchQueryChange,
-  results,
-  onSelectResult,
-  viewMode,
-  onViewModeChange,
-  openIncidentCount,
-  hasUrgentIncident = false,
-  userEmail,
-  userRoleLabel = 'Người dùng',
-  onSignOut,
-}: TopbarProps) {
-  const incidentBadgeLabel = openIncidentCount > 99 ? '+99' : `+${openIncidentCount}`
-
-  return (
-    <header className="panel relative z-[900] mx-3 mt-3 flex h-[72px] items-center gap-3 px-4 lg:px-6">
-      <div className="shrink-0">
-        <p className="font-display text-[24px] uppercase leading-none tracking-wide text-water-800">WebGIS</p>
-        <p className="hidden text-xs font-semibold uppercase tracking-[0.2em] text-water-600 sm:block">
-          Quản lý hệ thống cấp nước
-        </p>
-      </div>
-
-      {viewMode === 'map' ? <div className="relative ml-auto min-w-0 w-full max-w-[440px]">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-        <input
-          value={searchQuery}
-          onChange={(event) => onSearchQueryChange(event.target.value)}
-          placeholder="Tìm tên, mã hoặc địa chỉ..."
-          className="field-input h-10 pl-9"
-          aria-label="Tìm kiếm trên bản đồ"
-        />
-
-        {searchQuery.trim().length > 0 && (
-          <div className="absolute left-0 right-0 top-12 max-h-72 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-            {results.length === 0 ? (
-              <p className="px-3 py-4 text-sm text-slate-500">Không tìm thấy đối tượng phù hợp.</p>
-            ) : (
-              <ul className="space-y-1">
-                {results.map((item, index) => (
-                  <li key={`${item.id}-${index}`}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectResult(item.id)}
-                      className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-water-50"
-                    >
-                      <p className="text-sm font-semibold text-slate-700">{item.label}</p>
-                      <p className="text-xs text-slate-500">{item.meta}</p>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div> : <div className="ml-auto" />}
-
-      <nav className="hidden items-center rounded-xl border border-slate-200 bg-slate-100 p-1 md:flex" aria-label="Điều hướng chính">
-        {([
-          ['map', 'Bản đồ', MapPin],
-          ['manage', 'Quản lý', ListChecks],
-          ['report', 'Báo cáo', BarChart3],
-        ] as const).map(([mode, label, Icon]) => {
-          const showBadge = mode === 'manage' && openIncidentCount > 0
-          return (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => onViewModeChange(mode)}
-              title={showBadge ? `Có ${openIncidentCount} sự cố đang mở` : undefined}
-              className={`relative flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
-                viewMode === mode ? 'bg-white text-water-800 shadow-sm' : 'text-slate-600 hover:text-water-800'
-              }`}
-            >
-              <Icon className="size-4" />
-              <span>{label}</span>
-              {showBadge && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white shadow-sm"
-                  aria-label={`${openIncidentCount} sự cố đang mở`}
-                >
-                  {hasUrgentIncident && (
-                    <span className="relative flex size-1.5" aria-hidden="true">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-200 opacity-90" />
-                      <span className="relative inline-flex size-1.5 rounded-full bg-white" />
-                    </span>
-                  )}
-                  {incidentBadgeLabel}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </nav>
-
-      {onSignOut ? (
-        <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 md:flex">
-          {userEmail && (
-            <div className="hidden max-w-32 xl:block">
-              <p className="truncate text-xs font-semibold text-slate-700">{userEmail}</p>
-              <p className="text-[11px] text-slate-400">{userRoleLabel}</p>
-            </div>
-          )}
-          <button type="button" onClick={onSignOut} className="ghost-btn h-8 w-8 !px-0" title="Đăng xuất" aria-label="Đăng xuất">
-            <LogOut className="size-4" />
-          </button>
-        </div>
-      ) : (
-        <a href="/login" className="ghost-btn h-8 shrink-0 text-xs" aria-label="Đăng nhập" title="Đăng nhập">
-          <LogIn className="size-4" aria-hidden="true" />
-          <span className="hidden sm:inline">Đăng nhập</span>
-        </a>
-      )}
-
-      <nav className="fixed bottom-[max(.75rem,env(safe-area-inset-bottom))] left-1/2 z-[1300] flex -translate-x-1/2 items-center rounded-xl border border-water-100 bg-white p-1 shadow-sm md:hidden" aria-label="Điều hướng chính">
-        {([
-          ['map', 'Bản đồ', MapPin],
-          ['manage', 'Quản lý', ListChecks],
-          ['report', 'Báo cáo', BarChart3],
-        ] as const).map(([mode, label, Icon]) => {
-          const showBadge = mode === 'manage' && openIncidentCount > 0
-          return (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => onViewModeChange(mode)}
-              className={`relative flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${viewMode === mode ? 'bg-water-600 text-white' : 'text-slate-600'}`}
-            >
-              <Icon className="size-4" />
-              <span>{label}</span>
-              {showBadge && (
-                <span
-                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                    viewMode === mode ? 'bg-white text-rose-600' : 'bg-rose-600 text-white'
-                  }`}
-                >
-                  {incidentBadgeLabel}
-                </span>
-              )}
-            </button>
-          )
-        })}
-        {onSignOut && (
-          <button type="button" onClick={onSignOut} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg border-l border-slate-200 text-slate-500" aria-label="Đăng xuất">
-            <LogOut className="size-4" />
-          </button>
-        )}
-      </nav>
-    </header>
-  )
-}
-
 function DashboardCards({ data, mapMode, cadVectorData, curatedMainWorks, cadVectorViewPreset }: DashboardCardsProps) {
   const stats = useMemo(() => computeDashboardStats(data), [data])
 
@@ -1877,7 +1702,7 @@ function DetailPanel({
         onClick={onToggle}
         aria-label="Đóng bảng thông tin"
       />
-      <aside className={`${cadVectorFeature ? 'cad-selection-panel ' : ''}fixed bottom-[68px] left-3 right-3 z-[1200] h-[min(72vh,680px)] w-auto md:bottom-3 md:left-auto md:right-3 md:top-[92px] md:h-auto md:w-[min(380px,calc(100vw-1.5rem))] lg:relative lg:inset-auto lg:z-auto lg:w-[372px] xl:w-[388px] lg:shrink-0`}>
+      <aside className={`${cadVectorFeature ? 'cad-selection-panel ' : ''}fixed bottom-[68px] left-3 right-3 z-[1200] h-[min(72vh,680px)] w-auto md:bottom-3 md:left-auto md:right-3 md:top-[92px] md:h-auto md:w-[min(500px,calc(100vw-1.5rem))] lg:relative lg:inset-auto lg:z-auto lg:w-[490px] xl:w-[540px] 2xl:w-[600px] lg:shrink-0`}>
       <div className="panel flex h-full flex-col overflow-hidden rounded-b-none md:rounded-2xl">
         <div className="flex justify-center pb-1 pt-2 md:hidden" aria-hidden="true">
           <span className="h-1 w-10 rounded-full bg-slate-300" />
@@ -2058,13 +1883,17 @@ function WebGISDashboardPage() {
     cacheFeature,
   } = useWebGISData()
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+  const [activeView, setActiveView] = useState<{ mode: ViewMode; incidentShortcut?: number }>(() => {
     try {
       const saved = sessionStorage.getItem('webgis-view-mode-v1')
-      if (saved === 'map' || saved === 'manage' || saved === 'report') return saved
+      if (saved === 'map' || saved === 'manage' || saved === 'report') return { mode: saved }
     } catch { /* ignore storage errors */ }
-    return 'map'
+    return { mode: 'map' }
   })
+  const { mode: viewMode, incidentShortcut } = activeView
+  const setViewMode = (mode: ViewMode) => {
+    setActiveView((current) => current.mode === mode ? current : { mode })
+  }
   useEffect(() => {
     try {
       sessionStorage.setItem('webgis-view-mode-v1', viewMode)
@@ -2111,6 +1940,7 @@ function WebGISDashboardPage() {
   const viewportRequest = useRef(0)
   const toastCounter = useRef(0)
   const realtimeToastHandledKey = useRef('')
+  const loginToastShownKey = useRef('')
 
   const [uiState, setUiState] = useState<StoredUiState>(loadStoredUiState)
   const projectFocusFeatures = useMemo<AnyMapFeature[]>(() => [
@@ -2141,13 +1971,6 @@ function WebGISDashboardPage() {
     ),
     [incidents],
   )
-  const userRoleLabel = profile?.role === 'admin'
-    ? 'Quản trị viên'
-    : profile?.role === 'manager'
-      ? 'Quản lý'
-      : profile?.role === 'technician'
-        ? 'Kỹ thuật viên'
-        : 'Người dùng'
   const isDispatchRole = !authConfigured || profile?.role === 'admin' || profile?.role === 'manager'
 
   const activeToast = toastQueue[0] ?? null
@@ -2166,6 +1989,70 @@ function WebGISDashboardPage() {
     const timeout = window.setTimeout(dismissToast, duration)
     return () => window.clearTimeout(timeout)
   }, [activeToast, dismissToast, toastPaused])
+
+  useEffect(() => {
+    if (loading || !data) return
+    const sessionKey = `${user?.id ?? 'local'}:${profile?.role ?? 'default'}`
+    if (loginToastShownKey.current === sessionKey) return
+    loginToastShownKey.current = sessionKey
+
+    const openList = incidents.filter((item) => item.properties.status !== 'resolved')
+    if (openList.length === 0) return
+
+    const unassigned = openList.filter(
+      (item) => item.properties.status === 'new' && !item.properties.assignedUserId && !item.properties.assignedTo?.trim(),
+    )
+    const overdue = openList.filter((item) => Boolean(item.properties.overdue))
+
+    if (isDispatchRole) {
+      const title = unassigned.length > 0
+        ? `Có ${unassigned.length} sự cố chờ phân công`
+        : overdue.length > 0
+          ? `Có ${overdue.length} sự cố quá hạn xử lý`
+          : `Có ${openList.length} sự cố chưa hoàn tất`
+      const message = unassigned.length > 0
+        ? `Tổng ${openList.length} sự cố đang mở${overdue.length > 0 ? ` (${overdue.length} quá hạn)` : ''}. Bấm để điều phối ngay.`
+        : overdue.length > 0
+          ? `Tổng ${openList.length} sự cố đang mở cần đôn đốc xử lý.`
+          : 'Bấm để theo dõi tiến độ trong Hàng đợi công việc.'
+      enqueueToast({
+        title,
+        message,
+        tone: 'error',
+        targetView: 'manage',
+        actionLabel: 'Mở hàng đợi',
+      })
+      return
+    }
+
+    const displayNameLower = profile?.displayName?.trim().toLowerCase()
+    const myAssigned = openList.filter(
+      (item) =>
+        (user?.id && item.properties.assignedUserId === user.id)
+        || (displayNameLower && item.properties.assignedTo?.trim().toLowerCase() === displayNameLower),
+    )
+    if (myAssigned.length > 0) {
+      const first = myAssigned.find((item) => item.properties.overdue)
+        ?? myAssigned.find((item) => item.properties.severity === 'high')
+        ?? myAssigned[0]
+      enqueueToast({
+        title: `Bạn có ${myAssigned.length} sự cố cần xử lý`,
+        message: `${first.properties.incidentCode} · ${first.properties.name}`,
+        tone: 'error',
+        featureId: first.properties.id,
+        actionLabel: 'Xem chi tiết',
+      })
+      return
+    }
+
+    enqueueToast({
+      title: `Có ${openList.length} sự cố đang mở`,
+      message: `${unassigned.length > 0 ? `${unassigned.length} sự cố chưa phân công. ` : ''}Bấm để xem danh sách sự cố.`,
+      tone: 'error',
+      targetView: 'manage',
+      actionLabel: 'Xem danh sách',
+    })
+  }, [data, enqueueToast, incidents, isDispatchRole, loading, profile?.displayName, profile?.role, user?.id])
 
   useEffect(() => {
     if (!incidentRealtimeEvent) return
@@ -2790,9 +2677,15 @@ function WebGISDashboardPage() {
         viewMode={viewMode}
         onViewModeChange={setViewMode}
         openIncidentCount={openIncidentCount}
+        onOpenIncidents={() => setActiveView((current) => ({
+          mode: 'manage',
+          incidentShortcut: (current.incidentShortcut ?? 0) + 1,
+        }))}
         hasUrgentIncident={hasUrgentIncident}
         userEmail={user?.email}
-        userRoleLabel={userRoleLabel}
+        role={authConfigured ? profile?.role : 'guest'}
+        onAddAsset={authConfigured && isDispatchRole ? () => setShowCreateAsset(true) : undefined}
+        onReportIncident={profile?.role === 'technician' ? () => { void openIncidentForm() } : undefined}
         onSignOut={authConfigured ? () => { void signOut() } : undefined}
       />
 
@@ -2964,8 +2857,10 @@ function WebGISDashboardPage() {
             {viewMode === 'manage' && (
               <Suspense fallback={<LoadingPanel label="Đang mở trung tâm vận hành..." className="min-h-[520px]" />}>
                 <OperationsWorkspace
+                  key={incidentShortcut}
                   data={data}
                   dataSource={dataSource}
+                  initiallyOpenIncidents={incidentShortcut !== undefined}
                   onAddAsset={() => setShowCreateAsset(true)}
                   onSelectFeature={cacheFeature}
                   onTransitionIncident={transitionIncident}
@@ -3119,14 +3014,19 @@ function WebGISDashboardPage() {
         message={activeToast.message}
         tone={activeToast.tone}
         queuedCount={Math.max(toastQueue.length - 1, 0)}
-        actionLabel={activeToast.featureId ? 'Xem chi tiết' : undefined}
-        onAction={activeToast.featureId ? () => {
+        actionLabel={activeToast.actionLabel ?? (activeToast.featureId ? 'Xem chi tiết' : activeToast.targetView ? 'Xem ngay' : undefined)}
+        onAction={(activeToast.featureId || activeToast.targetView) ? () => {
           const featureId = activeToast.featureId
+          const targetView = activeToast.targetView
           dismissToast()
-          setMapMode('osm')
-          setViewMode('map')
-          openDetailPanel()
-          if (featureId) handleFocusFeature(featureId)
+          if (featureId) {
+            setMapMode('osm')
+            setViewMode('map')
+            openDetailPanel()
+            handleFocusFeature(featureId)
+          } else if (targetView) {
+            setViewMode(targetView)
+          }
         } : undefined}
         onHoverChange={setToastPaused}
         onClose={dismissToast}

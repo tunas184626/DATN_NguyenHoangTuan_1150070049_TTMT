@@ -107,7 +107,7 @@ export function IncidentIntakeModal({
   const [latitude, setLatitude] = useState(anchor?.position?.[0].toFixed(6) ?? '')
   const [longitude, setLongitude] = useState(anchor?.position?.[1].toFixed(6) ?? '')
   const [locationEdited, setLocationEdited] = useState(false)
-  const [locationConfirmed, setLocationConfirmed] = useState(false)
+  const [locationConfirmed, setLocationConfirmed] = useState(() => Boolean(anchor?.position))
   const [description, setDescription] = useState('')
   const [detectionChannel, setDetectionChannel] =
     useState<IncidentIntake['detectionChannel']>('site_inspection')
@@ -120,6 +120,8 @@ export function IncidentIntakeModal({
     anchor?.assetId && (!online || UUID.test(anchor.assetId)) ? [anchor.assetId] : [],
   )
   const [error, setError] = useState('')
+  const [step1Attempted, setStep1Attempted] = useState(false)
+  const [step2Attempted, setStep2Attempted] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
@@ -128,6 +130,9 @@ export function IncidentIntakeModal({
   const stepTitleRef = useRef<HTMLHeadingElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const addressRef = useRef<HTMLTextAreaElement>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
+  const detectedAtRef = useRef<HTMLInputElement>(null)
 
   const position = parseIncidentPosition(latitude, longitude)
   const linkableAssets = availableAssets.filter((asset) => !online || UUID.test(asset.properties.id))
@@ -190,7 +195,7 @@ export function IncidentIntakeModal({
     setLatitude(lat)
     setLongitude(lng)
     setLocationEdited(true)
-    setLocationConfirmed(false)
+    setLocationConfirmed(Boolean(parseIncidentPosition(lat, lng)))
     setDirty(true)
     setError('')
   }
@@ -211,10 +216,24 @@ export function IncidentIntakeModal({
     return null
   }
 
+  const addressInvalid = step1Attempted && (address.trim().length < 3 || address.trim().length > 1000)
+  const positionInvalid = step1Attempted && !position
+  const confirmInvalid = step1Attempted && Boolean(position) && !locationConfirmed
+  const descriptionInvalid = step2Attempted && (description.trim().length < 10 || description.trim().length > 5000)
+  const detectedAtInvalid = step2Attempted && !parseDetectedAt(detectedAt)
+  const initialResponseInvalid = step2Attempted && initialResponse.trim().length > 2000
+
   const nextStep = () => {
+    setStep1Attempted(true)
     const message = validateLocation()
     setError(message ?? '')
-    if (!message) setStep(2)
+    if (message) {
+      if (position && (address.trim().length < 3 || address.trim().length > 1000)) {
+        addressRef.current?.focus()
+      }
+      return
+    }
+    setStep(2)
   }
 
   const handlePhotoSelection = (incoming: File[]) => {
@@ -248,16 +267,23 @@ export function IncidentIntakeModal({
 
     const locationError = validateLocation()
     if (locationError) {
+      setStep1Attempted(true)
       setStep(1)
       setError(locationError)
       return
     }
 
+    setStep2Attempted(true)
     const message =
       validateIncidentDetails(description, detectedAt, initialResponse) ??
       validateIncidentPhotos(imageFiles)
     if (message) {
       setError(message)
+      if (description.trim().length < 10 || description.trim().length > 5000) {
+        descriptionRef.current?.focus()
+      } else if (!parseDetectedAt(detectedAt)) {
+        detectedAtRef.current?.focus()
+      }
       return
     }
 
@@ -520,7 +546,13 @@ export function IncidentIntakeModal({
                 />
 
                 {/* Direct Coordinate Bar (always accessible without scrolling) */}
-                <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200/90 bg-white p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <div
+                  className={`grid grid-cols-1 gap-2 rounded-xl border bg-white p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end transition ${
+                    positionInvalid
+                      ? 'border-rose-500 bg-rose-50/40 ring-2 ring-rose-200'
+                      : 'border-slate-200/90'
+                  }`}
+                >
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-slate-600">
                       Vĩ độ (Latitude · WGS84)
@@ -680,15 +712,25 @@ export function IncidentIntakeModal({
                     <span>
                       Địa chỉ / mốc hiện trường <span className="text-rose-600">*</span>
                     </span>
-                    <span className="font-normal text-slate-400">{address.length}/1.000</span>
+                    <span className={`font-normal ${addressInvalid ? 'font-semibold text-rose-600' : 'text-slate-400'}`}>
+                      {addressInvalid ? 'Cần ít nhất 3 ký tự · ' : ''}{address.length}/1.000
+                    </span>
                   </span>
                   <textarea
+                    ref={addressRef}
                     rows={2}
                     maxLength={1000}
                     value={address}
-                    onChange={(event) => setAddress(event.target.value)}
+                    aria-invalid={addressInvalid}
+                    onChange={(event) => {
+                      setAddress(event.target.value)
+                      setDirty(true)
+                      if (error) setError('')
+                    }}
                     placeholder="VD: trước cổng nhà máy, ngã ba đường ĐT741…"
-                    className="field-input min-h-[68px] flex-1 resize-none !py-2 !text-sm leading-snug"
+                    className={`field-input min-h-[68px] flex-1 resize-none !py-2 !text-sm leading-snug ${
+                      addressInvalid ? '!border-rose-500 !bg-rose-50/40 ring-2 ring-rose-200' : ''
+                    }`}
                   />
                 </label>
 
@@ -697,9 +739,11 @@ export function IncidentIntakeModal({
                   className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs font-medium leading-relaxed transition ${
                     !position
                       ? 'cursor-not-allowed border-slate-200 bg-slate-100/70 text-slate-400'
-                      : locationConfirmed
-                        ? 'border-teal-400 bg-teal-50/80 text-teal-900 shadow-sm'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
+                      : confirmInvalid
+                        ? 'border-rose-500 bg-rose-50/70 text-rose-900 ring-2 ring-rose-200'
+                        : locationConfirmed
+                          ? 'border-teal-400 bg-teal-50/80 text-teal-900 shadow-sm'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
                   }`}
                 >
                   <input
@@ -742,7 +786,11 @@ export function IncidentIntakeModal({
                     </span>
                     <span
                       className={`text-[11px] font-medium ${
-                        description.trim().length >= 10 ? 'text-emerald-700' : 'text-slate-400'
+                        descriptionInvalid
+                          ? 'font-semibold text-rose-600'
+                          : description.trim().length >= 10
+                            ? 'text-emerald-700'
+                            : 'text-slate-400'
                       }`}
                     >
                       {description.trim().length >= 10 ? 'Đạt chuẩn' : 'Ít nhất 10 ký tự'} ·{' '}
@@ -750,11 +798,19 @@ export function IncidentIntakeModal({
                     </span>
                   </span>
                   <textarea
+                    ref={descriptionRef}
                     value={description}
                     maxLength={5000}
-                    onChange={(event) => setDescription(event.target.value)}
+                    aria-invalid={descriptionInvalid}
+                    onChange={(event) => {
+                      setDescription(event.target.value)
+                      setDirty(true)
+                      if (error) setError('')
+                    }}
                     placeholder="Mô tả dấu hiệu quan sát, phạm vi ảnh hưởng, lưu lượng rò rỉ và rủi ro hiện tại…"
-                    className="field-input min-h-[132px] flex-1 resize-none !py-2 !text-sm leading-relaxed"
+                    className={`field-input min-h-[132px] flex-1 resize-none !py-2 !text-sm leading-relaxed ${
+                      descriptionInvalid ? '!border-rose-500 !bg-rose-50/40 ring-2 ring-rose-200' : ''
+                    }`}
                   />
                 </label>
 
@@ -817,15 +873,25 @@ export function IncidentIntakeModal({
                     </button>
                   </div>
                   <input
+                    ref={detectedAtRef}
                     id={`${titleId}-detectedAt`}
                     type="datetime-local"
                     value={detectedAt}
                     max={toLocalDateTimeInput()}
-                    onChange={(event) => setDetectedAt(event.target.value)}
-                    className="field-input !py-1.5 !text-sm"
+                    aria-invalid={detectedAtInvalid}
+                    onChange={(event) => {
+                      setDetectedAt(event.target.value)
+                      setDirty(true)
+                      if (error) setError('')
+                    }}
+                    className={`field-input !py-1.5 !text-sm ${
+                      detectedAtInvalid ? '!border-rose-500 !bg-rose-50/40 ring-2 ring-rose-200' : ''
+                    }`}
                   />
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Theo giờ địa phương trên thiết bị, không chọn thời điểm tương lai.
+                  <p className={`mt-1 text-[11px] ${detectedAtInvalid ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
+                    {detectedAtInvalid
+                      ? 'Thời điểm phát hiện không hợp lệ hoặc nằm ở tương lai.'
+                      : 'Theo giờ địa phương trên thiết bị, không chọn thời điểm tương lai.'}
                   </p>
                 </div>
               </section>
@@ -847,10 +913,17 @@ export function IncidentIntakeModal({
                   <textarea
                     value={initialResponse}
                     maxLength={2000}
-                    onChange={(event) => setInitialResponse(event.target.value)}
+                    aria-invalid={initialResponseInvalid}
+                    onChange={(event) => {
+                      setInitialResponse(event.target.value)
+                      setDirty(true)
+                      if (error) setError('')
+                    }}
                     rows={3}
                     placeholder="VD: đặt rào cảnh báo, khóa van nhánh, thông báo trực vận hành…"
-                    className="field-input h-[78px] resize-none !py-1.5 !text-sm leading-snug"
+                    className={`field-input h-[78px] resize-none !py-1.5 !text-sm leading-snug ${
+                      initialResponseInvalid ? '!border-rose-500 !bg-rose-50/40 ring-2 ring-rose-200' : ''
+                    }`}
                   />
                 </label>
 

@@ -63,6 +63,17 @@ describe('server pagination and global operation totals', () => {
     expect(query.mock.calls[2]![1]).toEqual(['high'])
   })
 
+  it('filters out resolved incidents in both the open queue and its total', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }).mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: '2' }] })
+    const response = await request(createApp()).get('/api/incidents?status=open&limit=20&offset=20')
+    expect(response.status).toBe(200)
+    expect(response.body.meta).toMatchObject({ total: 2, limit: 20, offset: 20 })
+    expect(query.mock.calls[1]![0]).toContain("i.status <> 'resolved'")
+    expect(query.mock.calls[2]![0]).toContain("i.status <> 'resolved'")
+    expect(query.mock.calls[1]![1]).toEqual([20, 20])
+    expect(query.mock.calls[2]![1]).toEqual([])
+  })
+
   it('computes global KPI counts from database aggregates independent of pagination', async () => {
     query.mockResolvedValueOnce({ rows: [{ assets: '8400', incidents: '1207', open_incidents: '523', overdue_incidents: '84', high_priority_incidents: '135', unassigned_incidents: '27', in_progress_incidents: '35' }] })
     const response = await request(createApp()).get('/api/operations/summary')

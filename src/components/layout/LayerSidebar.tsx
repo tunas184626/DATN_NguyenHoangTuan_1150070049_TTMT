@@ -438,7 +438,7 @@ export function LayerSidebar({
   return (
     <aside
       aria-label="Lớp bản đồ"
-      className={`${mapMode === 'cadVector' ? `cad-layer-sidebar${collapsed ? ' cad-sidebar-collapsed' : ''} ` : ''}fixed bottom-[68px] left-3 top-[92px] z-[1200] max-w-[calc(100vw-1.5rem)] shrink-0 md:bottom-3 lg:relative lg:inset-auto lg:z-auto lg:max-w-none ${
+      className={`${mapMode === 'cadVector' ? `cad-layer-sidebar${collapsed ? ' cad-sidebar-collapsed' : ''} ` : ''}fixed bottom-[68px] left-3 top-[126px] z-[1200] max-w-[calc(100vw-1.5rem)] shrink-0 md:bottom-3 md:top-[92px] lg:relative lg:inset-auto lg:z-auto lg:max-w-none ${
         collapsed ? 'w-[52px]' : 'w-[308px] xl:w-[316px]'
       }`}
     >
