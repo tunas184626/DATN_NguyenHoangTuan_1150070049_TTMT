@@ -209,7 +209,7 @@ export function IncidentDetailTabs({
           {isOverdue && (
             <span className="status-chip border-rose-300 bg-rose-100 text-rose-800">
               <span className="mr-1 size-1.5 animate-pulse rounded-full bg-rose-600" />
-              Quá hạn SLA
+              Quá hạn xử lý
             </span>
           )}
           {(props.escalationLevel ?? 0) > 0 && (
@@ -284,7 +284,7 @@ export function IncidentDetailTabs({
                   <CalendarClock className="size-3.5 text-water-600" />
                   Theo dõi &amp; Phân công
                 </span>
-                <span className="text-[11px] font-semibold text-slate-400">Tóm tắt SLA</span>
+                <span className="text-[11px] font-semibold text-slate-400">Tiến độ xử lý</span>
               </div>
               <div className="grid grid-cols-2 gap-2 p-2.5">
                 <div className={`rounded-lg border px-2.5 py-2 ${slaSummary.toneClass}`}>

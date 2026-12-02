@@ -1076,8 +1076,8 @@ export function IncidentIntakeModal({
 
                 <p className="mt-auto rounded-xl border border-slate-200/80 bg-white/80 p-3 text-[11px] leading-relaxed text-slate-500">
                   {online
-                    ? 'Máy chủ sẽ tự động cấp mã hồ sơ và xác định hạn SLA theo mức độ ưu tiên để điều phối xử lý.'
-                    : 'Hồ sơ được lưu tạm trên thiết bị, chưa đồng bộ lên máy chủ (chưa có mã chính thức và hạn SLA).'}
+                    ? 'Máy chủ sẽ tự động cấp mã hồ sơ và xác định hạn xử lý theo mức độ ưu tiên để điều phối.'
+                    : 'Hồ sơ được lưu tạm trên thiết bị, chưa đồng bộ lên máy chủ (chưa có mã chính thức và hạn xử lý).'}
                 </p>
               </aside>
             </div>

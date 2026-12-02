@@ -9,7 +9,7 @@ export default function ReportBusiness({ report }: { report: ReportSummaryData }
   const duration = metrics.averageResolutionMinutes === null ? '—'
     : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(metrics.averageResolutionMinutes / 60)} giờ`
   const cards = [
-    { title: 'Đúng hạn SLA', value: metrics.slaOnTimeRate === null ? '—' : `${metrics.slaOnTimeRate.toFixed(1)}%`,
+    { title: 'Tỷ lệ đúng hạn', value: metrics.slaOnTimeRate === null ? '—' : `${metrics.slaOnTimeRate.toFixed(1)}%`,
       note: `${metrics.resolvedOnTime}/${metrics.resolvedSlaEligible} hồ sơ hoàn tất đủ mốc thời gian`, icon: CheckCircle2, color: 'text-emerald-700' },
     { title: 'Thời gian khắc phục TB', value: duration, note: `Từ ghi nhận đến hoàn tất · ${metrics.resolutionSample} hồ sơ hợp lệ`, icon: Clock3, color: 'text-slate-800' },
     { title: 'Đang mở quá hạn', value: metrics.overdueOpen, note: 'So với hạn xử lý tại thời điểm tổng hợp', icon: AlertTriangle, color: 'text-red-700' },
@@ -54,8 +54,8 @@ export default function ReportBusiness({ report }: { report: ReportSummaryData }
           {report.incidentType.length ? <div className="mt-3 flex flex-wrap gap-2">{report.incidentType.map((item) => <span key={item.key} className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">{REPORT_INCIDENT_LABELS[item.key] ?? item.key} <strong className="ml-2 text-slate-900">{item.value}</strong></span>)}</div> : <p className="mt-2 text-xs text-slate-500">Không có hồ sơ trong kỳ.</p>}
         </div>
         <div className="text-xs leading-relaxed text-slate-500"><h3 className="mb-2 text-sm font-bold text-slate-800">Cách tính và độ đầy đủ</h3>
-          <p>SLA đúng hạn = hoàn tất trước hoặc đúng hạn / hồ sơ hoàn tất có đủ thời điểm ghi nhận, hoàn tất và hạn xử lý. Không lấy ngày cập nhật thay ngày hoàn tất.</p>
-          <p className="mt-1">{metrics.resolvedMissingTiming}/{report.summary.resolvedIncidents} hồ sơ hoàn tất chưa đủ dữ liệu SLA; {missingImpact}/{report.summary.incidents} hồ sơ chưa xác định ảnh hưởng cấp nước. Dấu “—” là chưa có mẫu hợp lệ.</p>
+          <p>Tỷ lệ đúng hạn = hoàn tất trước hoặc đúng hạn / hồ sơ hoàn tất có đủ thời điểm ghi nhận, hoàn tất và hạn xử lý. Không lấy ngày cập nhật thay ngày hoàn tất.</p>
+          <p className="mt-1">{metrics.resolvedMissingTiming}/{report.summary.resolvedIncidents} hồ sơ hoàn tất chưa đủ mốc thời gian; {missingImpact}/{report.summary.incidents} hồ sơ chưa xác định ảnh hưởng cấp nước. Dấu “—” là chưa có mẫu hợp lệ.</p>
           <p className="mt-1">Sự cố lọc theo ngày ghi nhận, tài sản lọc theo ngày cập nhật. Ngày báo cáo theo giờ Việt Nam (UTC+7); trạng thái phản ánh tại thời điểm tổng hợp.</p>
         </div>
       </div>

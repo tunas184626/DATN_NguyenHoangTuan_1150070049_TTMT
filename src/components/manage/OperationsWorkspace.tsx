@@ -1,15 +1,16 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   AlertTriangle,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
-  CircleCheckBig,
   ClipboardList,
+  MapPin,
   Plus,
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Wrench,
+  X,
 } from 'lucide-react'
 import type {
   AnyMapFeature,
@@ -26,16 +27,12 @@ import { loadOperationsFeature, loadOperationsPage, loadOperationsSummary } from
 import type { FeaturePage, IncidentWorkQueue, OperationsSummary } from '../../types/operations'
 import { WorkRecordPanel, type WorkRecordActions } from './WorkRecordPanel'
 import { AssetQualityWorkspace } from './AssetQualityWorkspace'
-import { matchesWorkQueue, WORK_QUEUES } from './workQueues'
-import { WorkQueueView } from './WorkQueueView'
+import { matchesWorkQueue } from './workQueues'
+import { IncidentQueueRow, WorkQueueView } from './WorkQueueView'
 import { isLocalDraft } from '../../services/localDraftStore'
 import { flattenAssets, flattenIncidents } from '../../utils/metrics'
-import {
-  formatIncidentType,
-  getAssetStatusMeta,
-  getIncidentSeverityMeta,
-  getIncidentStatusMeta,
-} from '../../utils/status'
+import { formatIncidentType, getAssetStatusMeta } from '../../utils/status'
+import './work-queue.css'
 
 type WorkspaceTab = 'work' | 'assets' | 'incidents' | 'quality'
 type WorkspaceStatus = 'all' | AssetStatus | IncidentWorkflowStatus
@@ -51,6 +48,13 @@ interface OperationsWorkspaceProps extends WorkRecordActions {
 
 const PAGE_SIZE = 20
 
+const TABS: Array<{ key: WorkspaceTab; label: string }> = [
+  { key: 'work', label: 'Hàng đợi' },
+  { key: 'assets', label: 'Tài sản' },
+  { key: 'incidents', label: 'Sự cố' },
+  { key: 'quality', label: 'Chất lượng hồ sơ' },
+]
+
 const ASSET_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
   { value: 'all', label: 'Tất cả trạng thái' },
   { value: 'active', label: 'Đang hoạt động' },
@@ -65,6 +69,16 @@ const INCIDENT_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> 
   { value: 'in_progress', label: 'Đang xử lý' },
   { value: 'resolved', label: 'Đã xử lý' },
 ]
+
+function compactSnapshot() {
+  return window.matchMedia('(max-width: 1023px)').matches
+}
+
+function subscribeCompact(callback: () => void) {
+  const media = window.matchMedia('(max-width: 1023px)')
+  media.addEventListener('change', callback)
+  return () => media.removeEventListener('change', callback)
+}
 
 function normalizeSearchValue(value: string): string {
   return value.trim().toLocaleLowerCase('vi')
@@ -95,62 +109,60 @@ function priorityForIncident(incident: IncidentFeature): number {
   return 3
 }
 
-function StatusBadge({ feature }: { feature: AnyMapFeature }) {
-  const meta = feature.properties.type === 'incident'
-    ? getIncidentStatusMeta(feature.properties.status)
-    : getAssetStatusMeta(feature.properties.status)
-  return <span className={`status-chip whitespace-nowrap ${meta.className}`}>{meta.label}</span>
-}
-
-function WorkspaceRow({ feature, onOpen, selected = false }: { feature: AnyMapFeature; onOpen: () => void; selected?: boolean }) {
-  const incident = feature.properties.type === 'incident' ? feature as IncidentFeature : null
-  const title = incident
-    ? `${incident.properties.incidentCode} · ${incident.properties.name}`
-    : feature.properties.name
-  const typeLabel = incident
-    ? formatIncidentType(incident.properties.incidentType)
-    : formatAssetType((feature as AssetFeature).properties.type)
-  const dateValue = incident?.properties.reportedDate ?? feature.properties.lastUpdated
+function AssetRow({
+  feature,
+  onOpen,
+  selected = false,
+}: {
+  feature: AssetFeature
+  onOpen: () => void
+  selected?: boolean
+}) {
+  const p = feature.properties
+  const statusMeta = getAssetStatusMeta(p.status)
+  const typeLabel = formatAssetType(p.type)
 
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-slate-100 px-4 py-3 text-left transition last:border-b-0 hover:bg-water-50/70 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-water-400 sm:grid-cols-[minmax(0,1fr)_160px_140px_44px] ${selected ? 'bg-water-50' : ''}`}
-      aria-label={`Mở hồ sơ ${title}`}
-      aria-pressed={selected}
-    >
-      <div className="min-w-0">
-        <p className="truncate text-sm font-bold text-slate-800 group-hover:text-water-800">{title}</p>
-        {isLocalDraft(feature) && <p className="mt-1 text-xs font-semibold text-amber-700">Lưu trên thiết bị · chưa lưu lên máy chủ</p>}
-        <p className="mt-1 truncate text-xs text-slate-500">
-          {typeLabel}{feature.properties.address ? ` · ${feature.properties.address}` : ''}
-        </p>
-      </div>
-
-      <div className="hidden sm:block">
-        <StatusBadge feature={feature} />
-      </div>
-
-      <div className="hidden text-xs text-slate-500 sm:block">
-        {incident && (
-          <div className="mb-1 flex flex-wrap gap-1">
-            <span className={`inline-flex rounded-full border px-2 py-0.5 font-semibold ${getIncidentSeverityMeta(incident.properties.severity).className}`}>
-              Mức {getIncidentSeverityMeta(incident.properties.severity).label.toLocaleLowerCase('vi')}
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`wq-asset-row${selected ? ' is-selected' : ''}`}
+        aria-label={`Mở hồ sơ ${p.name}`}
+        aria-pressed={selected}
+      >
+        <span className="wq-row-identity">
+          <span className="wq-incident-icon" aria-hidden="true">
+            <ClipboardList size={18} />
+          </span>
+          <span className="wq-identity-copy">
+            <span className="wq-record-meta">
+              {p.assetCode && <span className="wq-record-code">{p.assetCode}</span>}
+              <span className="wq-type-pill">{typeLabel}</span>
+              {isLocalDraft(feature) && <span className="wq-draft-tag">Chưa đồng bộ</span>}
             </span>
-            {incident.properties.overdue && <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">Quá hạn</span>}
-          </div>
-        )}
-        <p>{formatDate(dateValue)}</p>
-      </div>
-
-      <div className="flex items-center gap-2 sm:justify-end">
-        <div className="sm:hidden"><StatusBadge feature={feature} /></div>
-        <span className="hidden size-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition group-hover:border-water-300 group-hover:text-water-700 sm:inline-flex">
-          <ClipboardList className="size-4" />
+            <strong title={p.name}>{p.name}</strong>
+            <span className="wq-location">
+              <MapPin size={13} aria-hidden="true" />
+              <span title={p.address}>{p.address || 'Chưa cập nhật địa chỉ'}</span>
+            </span>
+          </span>
         </span>
-      </div>
-    </button>
+
+        <span>
+          <span className={`status-chip whitespace-nowrap ${statusMeta.className}`}>
+            {statusMeta.label}
+          </span>
+        </span>
+
+        <span className="wq-asset-date">{formatDate(p.lastUpdated)}</span>
+
+        <span className="wq-row-cta" aria-hidden="true">
+          <span>Chi tiết</span>
+          <ArrowRight size={14} />
+        </span>
+      </button>
+    </li>
   )
 }
 
@@ -163,7 +175,18 @@ export function OperationsWorkspace({
   onSelectFeature,
   ...recordActions
 }: OperationsWorkspaceProps) {
-  const [tab, setTab] = useState<WorkspaceTab>('work')
+  const [tab, setTab] = useState<WorkspaceTab>(() => {
+    try {
+      const saved = sessionStorage.getItem('webgis-manage-tab-v1')
+      if (saved === 'work' || saved === 'assets' || saved === 'incidents' || saved === 'quality') return saved
+    } catch { /* ignore storage errors */ }
+    return 'work'
+  })
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('webgis-manage-tab-v1', tab)
+    } catch { /* ignore storage errors */ }
+  }, [tab])
   const [queue, setQueue] = useState<IncidentWorkQueue>('unassigned')
   const [selectedRecord, setSelectedRecord] = useState<AnyMapFeature | null>(null)
   const [query, setQuery] = useState('')
@@ -175,6 +198,8 @@ export function OperationsWorkspace({
   const [remote, setRemote] = useState<{ key: string; page: FeaturePage; summary: OperationsSummary } | null>(null)
   const [remoteLoading, setRemoteLoading] = useState(false)
   const [remoteError, setRemoteError] = useState('')
+  const panelRef = useRef<HTMLDivElement>(null)
+  const compact = useSyncExternalStore(subscribeCompact, compactSnapshot, () => false)
   const isSynchronized = dataSource?.mode === 'api'
   const requestKey = JSON.stringify([tab, queue, deferredQuery.trim(), status, assetType, page, refreshVersion])
 
@@ -187,18 +212,34 @@ export function OperationsWorkspace({
       void Promise.all([
         tab === 'quality'
           ? Promise.resolve<FeaturePage>({ type: 'FeatureCollection', features: [], meta: { total: 0, limit: PAGE_SIZE, offset: 0 } })
-          : loadOperationsPage({ tab: tab === 'work' ? 'incidents' : tab, search: deferredQuery, status: tab === 'work' ? 'all' : status, type: assetType, page, pageSize: PAGE_SIZE, queue: tab === 'work' ? queue : undefined }, controller.signal),
+          : loadOperationsPage(
+              {
+                tab: tab === 'work' ? 'incidents' : tab,
+                search: deferredQuery,
+                status: tab === 'work' ? 'all' : status,
+                type: assetType,
+                page,
+                pageSize: PAGE_SIZE,
+                queue: tab === 'work' ? queue : undefined,
+              },
+              controller.signal,
+            ),
         loadOperationsSummary(controller.signal),
-      ]).then(([nextPage, summary]) => {
-        if (controller.signal.aborted) return
-        setRemote({ key: requestKey, page: nextPage, summary })
-        const lastPage = Math.max(1, Math.ceil(nextPage.meta.total / PAGE_SIZE))
-        if (page > lastPage) setPage(lastPage)
-      }).catch((reason) => {
-        if (!controller.signal.aborted) setRemoteError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu máy chủ')
-      }).finally(() => {
-        if (!controller.signal.aborted) setRemoteLoading(false)
-      })
+      ])
+        .then(([nextPage, summary]) => {
+          if (controller.signal.aborted) return
+          setRemote({ key: requestKey, page: nextPage, summary })
+          const lastPage = Math.max(1, Math.ceil(nextPage.meta.total / PAGE_SIZE))
+          if (page > lastPage) setPage(lastPage)
+        })
+        .catch((reason) => {
+          if (!controller.signal.aborted) {
+            setRemoteError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu máy chủ')
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setRemoteLoading(false)
+        })
     }, 250)
     return () => {
       window.clearTimeout(timer)
@@ -225,7 +266,11 @@ export function OperationsWorkspace({
     const normalizedQuery = normalizeSearchValue(deferredQuery)
     const source: AnyMapFeature[] = tab === 'assets' || tab === 'quality' ? assets : incidents
     return source
-      .filter((feature) => tab === 'work' ? matchesWorkQueue(feature as IncidentFeature, queue) : status === 'all' || feature.properties.status === status)
+      .filter((feature) =>
+        tab === 'work'
+          ? matchesWorkQueue(feature as IncidentFeature, queue)
+          : status === 'all' || feature.properties.status === status,
+      )
       .filter((feature) => tab !== 'assets' || assetType === 'all' || feature.properties.type === assetType)
       .filter((feature) => matchesSearch(feature, normalizedQuery))
       .sort((left, right) => {
@@ -238,241 +283,437 @@ export function OperationsWorkspace({
   }, [assets, assetType, deferredQuery, incidents, status, tab, queue])
 
   const matchesRequest = remote?.key === requestKey
-  const totalResults = isSynchronized ? matchesRequest ? remote.page.meta.total : 0 : filteredFeatures.length
+  const totalResults = isSynchronized ? (matchesRequest ? remote.page.meta.total : 0) : filteredFeatures.length
   const pageCount = Math.max(1, Math.ceil(totalResults / PAGE_SIZE))
   const activePage = isSynchronized ? page : Math.min(page, pageCount)
   const draftById = new Map([...assets, ...incidents].filter(isLocalDraft).map((feature) => [feature.properties.id, feature]))
   const pageFeatures = isSynchronized
-    ? matchesRequest ? remote.page.features.map((feature) => draftById.get(feature.properties.id) ?? feature) : []
+    ? matchesRequest
+      ? remote.page.features.map((feature) => draftById.get(feature.properties.id) ?? feature)
+      : []
     : filteredFeatures.slice((activePage - 1) * PAGE_SIZE, activePage * PAGE_SIZE)
   const statusOptions = tab === 'assets' ? ASSET_STATUS_OPTIONS : INCIDENT_STATUS_OPTIONS
-  const localDraftCount = draftById.size
   const draftFeatures = filteredFeatures.filter(isLocalDraft)
   const loadingPage = tab !== 'quality' && isSynchronized && (remoteLoading || (!remoteError && !matchesRequest))
-  const totals = isSynchronized ? remote?.summary ?? null : {
-    assets: assets.length, incidents: incidents.length, openIncidents: openIncidents.length,
-    overdueIncidents: overdueCount, highPriorityIncidents: highPriorityCount,
-    unassignedIncidents: incidents.filter((incident) => matchesWorkQueue(incident, 'unassigned')).length,
-    inProgressIncidents: incidents.filter((incident) => matchesWorkQueue(incident, 'in_progress')).length,
+  const totals = isSynchronized
+    ? remote?.summary ?? null
+    : {
+        assets: assets.length,
+        incidents: incidents.length,
+        openIncidents: openIncidents.length,
+        overdueIncidents: overdueCount,
+        highPriorityIncidents: highPriorityCount,
+        unassignedIncidents: incidents.filter((incident) => matchesWorkQueue(incident, 'unassigned')).length,
+        inProgressIncidents: incidents.filter((incident) => matchesWorkQueue(incident, 'in_progress')).length,
+      }
+
+  const cachedRecord =
+    selectedRecord && [...assets, ...incidents].find((feature) => feature.properties.id === selectedRecord.properties.id)
+  const activeRecord =
+    cachedRecord && (cachedRecord.properties.version ?? 0) >= (selectedRecord?.properties.version ?? 0)
+      ? cachedRecord
+      : selectedRecord
+
+  const selectRecord = (feature: AnyMapFeature) => {
+    setSelectedRecord(feature)
+    onSelectFeature?.(feature)
   }
-  const cachedRecord = selectedRecord && [...assets, ...incidents].find((feature) => feature.properties.id === selectedRecord.properties.id)
-  const activeRecord = cachedRecord && (cachedRecord.properties.version ?? 0) >= (selectedRecord?.properties.version ?? 0) ? cachedRecord : selectedRecord
-  const selectRecord = (feature: AnyMapFeature) => { setSelectedRecord(feature); onSelectFeature?.(feature) }
 
   const changeTab = (nextTab: WorkspaceTab) => {
     setTab(nextTab)
     setStatus('all')
     setAssetType('all')
+    setQuery('')
     setPage(1)
     setSelectedRecord(null)
   }
 
   const closeRecord = useCallback(() => setSelectedRecord(null), [])
-  const recordPanel = activeRecord && <WorkRecordPanel key={activeRecord.properties.id} feature={activeRecord} isSynchronized={isSynchronized} onOpenFeature={onOpenFeature} onClose={closeRecord} onReloadFeature={async () => { const updated = await loadOperationsFeature(activeRecord); setSelectedRecord(updated); onSelectFeature?.(updated); setRefreshVersion((value) => value + 1) }} onUpdated={(updated) => { setSelectedRecord(updated); onSelectFeature?.(updated); setRefreshVersion((value) => value + 1) }} {...recordActions} />
-  const queueView = tab === 'work' ? <WorkQueueView
-    queue={queue}
-    onQueueChange={(next) => { setQueue(next); setPage(1); setSelectedRecord(null) }}
-    summary={totals}
-    isSynchronized={isSynchronized}
-    onTabChange={changeTab}
-    query={query}
-    onQueryChange={(next) => { setQuery(next); setPage(1) }}
-    features={pageFeatures}
-    drafts={draftFeatures}
-    loading={loadingPage}
-    error={isSynchronized ? remoteError : ''}
-    total={loadingPage || (isSynchronized && !matchesRequest) ? null : totalResults}
-    page={activePage}
-    pageCount={pageCount}
-    pageSize={PAGE_SIZE}
-    onPageChange={setPage}
-    onRefresh={() => setRefreshVersion((value) => value + 1)}
-    onAddIncident={onAddIncident}
-    selectedId={activeRecord?.properties.id}
-    onSelect={selectRecord}
-    onCloseRecord={closeRecord}
-    recordPanel={recordPanel}
-  /> : null
+  const activeRecordId = activeRecord?.properties.id
 
-  return queueView ?? (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto pb-1" aria-labelledby="operations-title">
-      <div className="panel overflow-hidden">
-        <div className="flex flex-col gap-4 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div>
-            <div className="mb-1 flex items-center gap-2">
-              <span className={`size-2 rounded-full ${isSynchronized ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span className={`text-xs font-bold ${isSynchronized ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {isSynchronized ? 'Đã kết nối máy chủ' : 'Đang dùng CAD/dữ liệu dự phòng'}
-              </span>
-            </div>
-            <h1 id="operations-title" className="text-xl font-extrabold tracking-tight text-slate-900">
-              Trung tâm vận hành
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">Theo dõi tài sản và xử lý sự cố trong một màn hình.</p>
-            {!isSynchronized && <p className="mt-2 text-xs text-amber-700">Hàng đợi và số lượng chỉ tính trên dữ liệu đang có trên thiết bị.</p>}
-            {localDraftCount > 0 && <p className="mt-2 text-xs font-semibold text-amber-700">{localDraftCount} bản ghi lưu trên thiết bị, chưa lưu lên máy chủ.</p>}
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex">
-            <button type="button" onClick={onAddAsset} className="ghost-btn min-h-11">
-              <Plus className="mr-1.5 size-4" /> Thêm tài sản
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!activeRecordId || !panel) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panel.focus({ preventScroll: true })
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeRecord()
+        return
+      }
+      if (!compact || event.key !== 'Tab') return
+      const controls = [...panel.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
+      )].filter((element) => element.getClientRects().length > 0)
+      const first = controls[0]
+      const last = controls.at(-1)
+      if (!first || !last) {
+        event.preventDefault()
+      } else if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [activeRecordId, closeRecord, compact])
+
+  const recordPanel = activeRecord && (
+    <WorkRecordPanel
+      key={activeRecord.properties.id}
+      feature={activeRecord}
+      isSynchronized={isSynchronized}
+      onOpenFeature={onOpenFeature}
+      onClose={closeRecord}
+      onReloadFeature={async () => {
+        const updated = await loadOperationsFeature(activeRecord)
+        setSelectedRecord(updated)
+        onSelectFeature?.(updated)
+        setRefreshVersion((value) => value + 1)
+      }}
+      onUpdated={(updated) => {
+        setSelectedRecord(updated)
+        onSelectFeature?.(updated)
+        setRefreshVersion((value) => value + 1)
+      }}
+      {...recordActions}
+    />
+  )
+
+  const tabCountFor = (key: WorkspaceTab): number | undefined => {
+    if (!totals) return undefined
+    if (key === 'work') return totals.openIncidents
+    if (key === 'assets') return totals.assets
+    if (key === 'incidents') return totals.incidents
+    return undefined
+  }
+
+  const hasRecord = Boolean(recordPanel)
+
+  return (
+    <section className="wq-shell" aria-label="Quản lý vận hành">
+      <div className="wq-container">
+        <div className="wq-topbar">
+          <nav className="wq-tabs" role="tablist" aria-label="Phân mục quản lý">
+            {TABS.map(({ key, label }) => {
+              const tabCount = tabCountFor(key)
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  aria-current={tab === key ? 'page' : undefined}
+                  onClick={() => changeTab(key)}
+                >
+                  <span>{label}</span>
+                  {tabCount !== undefined && (
+                    <span className={`wq-tab-count${key === 'work' && tabCount > 0 ? ' is-alert' : ''}`}>
+                      {tabCount.toLocaleString('vi-VN')}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+
+          <div className="wq-header-actions">
+            <button type="button" className="wq-secondary" onClick={onAddAsset}>
+              <Plus size={16} aria-hidden="true" />
+              <span>Thêm tài sản</span>
             </button>
-            <button type="button" onClick={onAddIncident} className="primary-btn min-h-11">
-              <AlertTriangle className="mr-1.5 size-4" /> Ghi nhận sự cố
+            <button type="button" className="wq-primary" onClick={onAddIncident}>
+              <AlertTriangle size={16} aria-hidden="true" />
+              <span>Ghi nhận sự cố</span>
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 divide-x divide-y divide-slate-100 sm:grid-cols-4 sm:divide-y-0">
-          {[
-            { label: 'Tổng tài sản', value: totals?.assets, icon: ClipboardList, tone: 'text-slate-600 bg-slate-100' },
-            { label: 'Sự cố đang mở', value: totals?.openIncidents, icon: Wrench, tone: 'text-amber-700 bg-amber-50' },
-            { label: 'Quá hạn SLA', value: totals?.overdueIncidents, icon: AlertTriangle, tone: 'text-rose-700 bg-rose-50' },
-            { label: 'Ưu tiên cao', value: totals?.highPriorityIncidents, icon: CircleCheckBig, tone: 'text-rose-700 bg-rose-50' },
-          ].map(({ label, value, icon: Icon, tone }) => (
-            <div key={label} className="flex items-center gap-3 p-4">
-              <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="size-5" /></span>
-              <div>
-                <p className="text-2xl font-black leading-none text-slate-900">{value?.toLocaleString('vi-VN') ?? '—'}</p>
-                <p className="mt-1 text-xs font-semibold text-slate-500">{label}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {isSynchronized && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-        <p>Số tổng lấy từ máy chủ; bản ghi lưu trên thiết bị được hiển thị riêng.</p>
-        <button type="button" className="ghost-btn h-8" disabled={loadingPage} onClick={() => setRefreshVersion((value) => value + 1)}>
-          <RefreshCw className={`mr-1.5 size-3.5 ${loadingPage ? 'animate-spin' : ''}`} />Làm mới
-        </button>
-      </div>}
-      {isSynchronized && remoteError && tab !== 'quality' && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-        {remoteError}. <button type="button" className="font-semibold underline" onClick={() => setRefreshVersion((value) => value + 1)}>Thử lại</button>
-      </div>}
-      {isSynchronized && localDraftCount > 0 && tab !== 'quality' && <details className="panel p-3">
-        <summary className="cursor-pointer text-sm font-semibold text-amber-700">Lưu trên thiết bị ({draftFeatures.length})</summary>
-        <div className="mt-2 max-h-64 overflow-auto">
-          {draftFeatures.map((feature) => <WorkspaceRow key={feature.properties.id} feature={feature} onOpen={() => selectRecord(feature)} selected={activeRecord?.properties.id === feature.properties.id} />)}
-          {draftFeatures.length === 0 && <p className="p-3 text-xs text-slate-500">Không có bản lưu tạm khớp tab và bộ lọc này.</p>}
-        </div>
-      </details>}
-
-      <div className="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
-      <div className="panel flex min-h-[420px] min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-3 sm:p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Loại dữ liệu quản lý">
-              <button type="button" role="tab" aria-selected={tab === 'work'} onClick={() => changeTab('work')} className={`rounded-lg px-3 py-2 text-sm font-bold transition ${tab === 'work' ? 'bg-white text-water-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>Hàng đợi công việc</button>
-              <button type="button" role="tab" aria-selected={tab === 'quality'} onClick={() => changeTab('quality')} className={`rounded-lg px-3 py-2 text-sm font-bold transition ${tab === 'quality' ? 'bg-white text-water-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>Chất lượng hồ sơ</button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'assets'}
-                onClick={() => changeTab('assets')}
-                className={`rounded-lg px-3 py-2 text-sm font-bold transition ${tab === 'assets' ? 'bg-white text-water-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-              >
-                Tài sản <span className="ml-1 text-xs opacity-70">{totals?.assets ?? '—'}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'incidents'}
-                onClick={() => changeTab('incidents')}
-                className={`rounded-lg px-3 py-2 text-sm font-bold transition ${tab === 'incidents' ? 'bg-white text-water-800 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-              >
-                Sự cố <span className="ml-1 text-xs opacity-70">{totals?.incidents ?? '—'}</span>
-              </button>
-            </div>
-          </div>
-
-          {tab !== 'quality' && <>{tab === 'work' && <>
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {WORK_QUEUES.map((item) => <button key={item.key} type="button" aria-pressed={queue === item.key} className={`rounded-lg border p-3 text-left transition ${queue === item.key ? 'border-water-500 bg-water-50 text-water-900' : 'border-slate-200 bg-white text-slate-600 hover:border-water-300'}`} onClick={() => { setQueue(item.key); setPage(1); setSelectedRecord(null) }}><span className="block text-xs font-semibold">{item.label}</span><span className="mt-1 block text-2xl font-bold">{totals?.[item.countKey]?.toLocaleString('vi-VN') ?? '—'}</span></button>)}
-            </div>
-            <p className="text-xs text-slate-500">{WORK_QUEUES.find((item) => item.key === queue)?.hint}. Một sự cố có thể nằm trong nhiều hàng đợi.</p>
-          </>}
-
-          {tab === 'assets' && <div className="flex flex-wrap items-center gap-2" aria-label="Công việc hồ sơ tài sản">
-            <span className="text-xs font-semibold text-slate-500">Cần thực hiện:</span>
-            {ASSET_STATUS_OPTIONS.filter((option) => ['need_inspection', 'maintenance', 'pending_data'].includes(option.value)).map((option) => <button key={option.value} type="button" aria-pressed={status === option.value} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${status === option.value ? 'border-water-400 bg-water-50 text-water-800' : 'border-slate-200 text-slate-600'}`} onClick={() => { setStatus(option.value); setPage(1); setSelectedRecord(null) }}>{option.label}</button>)}
-          </div>}
-
-          <div className={`grid gap-2 ${tab === 'assets' ? 'lg:grid-cols-[minmax(0,1fr)_190px_190px]' : tab === 'incidents' ? 'sm:grid-cols-[minmax(0,1fr)_210px]' : ''}`}>
-            <label className="relative block">
-              <span className="sr-only">Tìm trong danh sách</span>
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                value={query}
-                maxLength={100}
-                onChange={(event) => { setQuery(event.target.value); setPage(1) }}
-                className="field-input min-h-11 pl-9"
-                placeholder={tab === 'assets' ? 'Tìm tên, mã hoặc địa chỉ tài sản...' : 'Tìm mã, loại hoặc vị trí sự cố...'}
+        <div className={`wq-body${hasRecord ? ' has-record' : ''}`}>
+          <div className="wq-main-column">
+            {tab === 'work' ? (
+              <WorkQueueView
+                queue={queue}
+                onQueueChange={(next) => {
+                  setQueue(next)
+                  setPage(1)
+                  setSelectedRecord(null)
+                }}
+                summary={totals}
+                isSynchronized={isSynchronized}
+                query={query}
+                onQueryChange={(next) => {
+                  setQuery(next)
+                  setPage(1)
+                }}
+                features={pageFeatures}
+                drafts={draftFeatures}
+                loading={loadingPage}
+                error={isSynchronized ? remoteError : ''}
+                total={loadingPage || (isSynchronized && !matchesRequest) ? null : totalResults}
+                page={activePage}
+                pageCount={pageCount}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+                onRefresh={() => setRefreshVersion((value) => value + 1)}
+                selectedId={activeRecord?.properties.id}
+                onSelect={selectRecord}
               />
-            </label>
-            {tab === 'assets' && <label>
-              <span className="sr-only">Lọc loại tài sản</span>
-              <select aria-label="Loại tài sản" value={assetType} onChange={(event) => { setAssetType(event.target.value as 'all' | AssetType); setPage(1) }} className="field-input min-h-11">
-                <option value="all">Tất cả loại tài sản</option>
-                {Object.entries(ASSET_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>}
-            {tab !== 'work' && <label className="relative block">
-              <span className="sr-only">Lọc theo trạng thái</span>
-              <SlidersHorizontal className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <select
-                value={status}
-                onChange={(event) => { setStatus(event.target.value as WorkspaceStatus); setPage(1) }}
-                className="field-input min-h-11 appearance-none pl-9"
-              >
-                {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>}
+            ) : tab === 'quality' ? (
+              <section className="wq-list" aria-label="Chất lượng hồ sơ tài sản">
+                <AssetQualityWorkspace
+                  assets={assets}
+                  isSynchronized={isSynchronized}
+                  selectedId={activeRecord?.properties.id}
+                  onSelect={selectRecord}
+                  refreshVersion={refreshVersion}
+                />
+              </section>
+            ) : (
+              <section className="wq-list" aria-label={tab === 'assets' ? 'Danh sách tài sản' : 'Danh sách sự cố'}>
+                <div className="wq-list-toolbar">
+                  <div className="wq-list-title">
+                    <h2>{tab === 'assets' ? 'Danh mục tài sản hạ tầng' : 'Tất cả sự cố cấp nước'}</h2>
+                    <span className="wq-list-count">
+                      {loadingPage || (isSynchronized && !matchesRequest)
+                        ? '—'
+                        : `${totalResults.toLocaleString('vi-VN')} hồ sơ`}
+                    </span>
+                  </div>
+
+                  <div className="wq-search-tools">
+                    <label className="wq-search">
+                      <Search size={16} aria-hidden="true" />
+                      <input
+                        aria-label="Tìm trong danh sách"
+                        type="search"
+                        maxLength={100}
+                        value={query}
+                        onChange={(event) => {
+                          setQuery(event.target.value)
+                          setPage(1)
+                        }}
+                        placeholder={tab === 'assets' ? 'Tìm tên, mã hoặc địa chỉ tài sản...' : 'Tìm mã, tên hoặc địa chỉ sự cố...'}
+                      />
+                      {query && (
+                        <button type="button" aria-label="Xóa tìm kiếm" onClick={() => { setQuery(''); setPage(1) }}>
+                          <X size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </label>
+
+                    {tab === 'assets' && (
+                      <select
+                        aria-label="Loại tài sản"
+                        value={assetType}
+                        onChange={(event) => {
+                          setAssetType(event.target.value as 'all' | AssetType)
+                          setPage(1)
+                        }}
+                        className="wq-select"
+                      >
+                        <option value="all">Tất cả loại tài sản</option>
+                        {Object.entries(ASSET_TYPE_LABELS).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </select>
+                    )}
+
+                    <label className="wq-select-wrap">
+                      <SlidersHorizontal size={14} aria-hidden="true" />
+                      <select
+                        aria-label="Lọc theo trạng thái"
+                        value={status}
+                        onChange={(event) => {
+                          setStatus(event.target.value as WorkspaceStatus)
+                          setPage(1)
+                        }}
+                        className="wq-select wq-select-with-icon"
+                      >
+                        {statusOptions.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      className="wq-icon-button"
+                      aria-label="Làm mới danh sách"
+                      title="Làm mới danh sách"
+                      disabled={loadingPage}
+                      onClick={() => setRefreshVersion((value) => value + 1)}
+                    >
+                      <RefreshCw size={16} className={loadingPage ? 'wq-spin' : ''} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                {tab === 'assets' && (
+                  <div className="wq-quick-filters" aria-label="Lọc nhanh tài sản cần chú ý">
+                    <span className="wq-quick-label">Lọc nhanh:</span>
+                    {ASSET_STATUS_OPTIONS.filter((option) =>
+                      ['all', 'need_inspection', 'maintenance', 'pending_data'].includes(option.value),
+                    ).map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={status === option.value}
+                        className={`wq-filter-chip${status === option.value ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setStatus(option.value)
+                          setPage(1)
+                          setSelectedRecord(null)
+                        }}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {isSynchronized && remoteError && (
+                  <div role="alert" className="wq-inline-alert">
+                    <span>{remoteError}.</span>
+                    <button type="button" onClick={() => setRefreshVersion((value) => value + 1)}>
+                      Thử lại
+                    </button>
+                  </div>
+                )}
+
+                {tab === 'incidents' ? (
+                  <div className="wq-column-head" aria-hidden="true">
+                    <span>Hồ sơ sự cố</span>
+                    <span>Trạng thái</span>
+                    <span>Mức độ</span>
+                    <span>Hạn xử lý</span>
+                    <span>Phụ trách</span>
+                    <span className="wq-head-right">Thao tác</span>
+                  </div>
+                ) : (
+                  <div className="wq-asset-head" aria-hidden="true">
+                    <span>Tài sản hạ tầng</span>
+                    <span>Trạng thái</span>
+                    <span>Cập nhật</span>
+                    <span className="wq-head-right">Thao tác</span>
+                  </div>
+                )}
+
+                <div className="wq-results" role="tabpanel" aria-busy={loadingPage}>
+                  {loadingPage ? (
+                    <div className="wq-skeletons" role="status" aria-label="Đang tải danh sách">
+                      {Array.from({ length: 5 }, (_, index) => (
+                        <div key={index} className="wq-skeleton-row" aria-hidden="true">
+                          <span />
+                          <div>
+                            <i />
+                            <i />
+                          </div>
+                          <span />
+                        </div>
+                      ))}
+                    </div>
+                  ) : pageFeatures.length > 0 ? (
+                    <ul className="wq-rows">
+                      {pageFeatures.map((feature) =>
+                        feature.properties.type === 'incident' ? (
+                          <IncidentQueueRow
+                            key={feature.properties.id}
+                            feature={feature as IncidentFeature}
+                            selected={activeRecord?.properties.id === feature.properties.id}
+                            onSelect={() => selectRecord(feature)}
+                          />
+                        ) : (
+                          <AssetRow
+                            key={feature.properties.id}
+                            feature={feature as AssetFeature}
+                            selected={activeRecord?.properties.id === feature.properties.id}
+                            onOpen={() => selectRecord(feature)}
+                          />
+                        ),
+                      )}
+                    </ul>
+                  ) : (
+                    <div className="wq-empty">
+                      <span className="wq-empty-icon">
+                        <Search size={24} />
+                      </span>
+                      <h3>Không tìm thấy hồ sơ phù hợp</h3>
+                      <p>Thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc trạng thái.</p>
+                      <button
+                        type="button"
+                        className="wq-secondary"
+                        onClick={() => {
+                          setQuery('')
+                          setStatus('all')
+                          setAssetType('all')
+                          setPage(1)
+                        }}
+                      >
+                        Xóa bộ lọc
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <footer className="wq-list-footer">
+                  <span className="wq-result-count" role="status">
+                    {loadingPage
+                      ? 'Đang tải…'
+                      : `Hiển thị ${pageFeatures.length ? ((activePage - 1) * PAGE_SIZE + 1).toLocaleString('vi-VN') : 0}–${((activePage - 1) * PAGE_SIZE + pageFeatures.length).toLocaleString('vi-VN')} trên tổng ${totalResults.toLocaleString('vi-VN')} hồ sơ`}
+                  </span>
+                  {pageCount > 1 && (
+                    <div className="wq-pagination">
+                      <button
+                        type="button"
+                        className="wq-icon-button"
+                        aria-label="Trang trước"
+                        disabled={loadingPage || activePage <= 1}
+                        onClick={() => setPage((value) => Math.max(1, value - 1))}
+                      >
+                        <ChevronLeft size={16} aria-hidden="true" />
+                      </button>
+                      <span>Trang {activePage} / {pageCount}</span>
+                      <button
+                        type="button"
+                        className="wq-icon-button"
+                        aria-label="Trang sau"
+                        disabled={loadingPage || activePage >= pageCount}
+                        onClick={() => setPage((value) => Math.min(pageCount, value + 1))}
+                      >
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </footer>
+              </section>
+            )}
           </div>
-          </>}
-        </div>
 
-        {tab === 'quality' ? <AssetQualityWorkspace assets={assets} isSynchronized={isSynchronized} selectedId={activeRecord?.properties.id} onSelect={selectRecord} refreshVersion={refreshVersion} /> : <>
-        <div className="hidden grid-cols-[minmax(0,1fr)_160px_140px_44px] gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 sm:grid">
-          <span>Đối tượng</span><span>Trạng thái</span><span>Cập nhật</span><span />
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-auto" role="tabpanel" aria-busy={loadingPage}>
-          {loadingPage ? <div role="status" className="flex min-h-56 items-center justify-center gap-2 text-sm text-slate-500"><RefreshCw className="size-4 animate-spin" />Đang tải danh sách...</div>
-            : isSynchronized && remoteError && !matchesRequest ? <p className="p-6 text-center text-sm text-slate-500">Danh sách chưa tải được. Bấm Thử lại để tải lại.</p>
-            : pageFeatures.length > 0 ? pageFeatures.map((feature) => (
-            <WorkspaceRow key={feature.properties.id} feature={feature} onOpen={() => selectRecord(feature)} selected={activeRecord?.properties.id === feature.properties.id} />
-          )) : (
-            <div className="flex h-full min-h-56 flex-col items-center justify-center px-6 text-center">
-              <span className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><Search className="size-5" /></span>
-              <p className="font-bold text-slate-700">Không tìm thấy kết quả</p>
-              <p className="mt-1 max-w-sm text-sm text-slate-500">Thử đổi từ khóa hoặc chọn trạng thái khác.</p>
-              <button type="button" className="mt-3 text-sm font-bold text-water-700" onClick={() => { setQuery(''); setStatus('all'); setAssetType('all'); setPage(1) }}>
-                Xóa bộ lọc
-              </button>
-            </div>
+          {hasRecord && (
+            <>
+              {compact && <div className="wq-backdrop" aria-hidden="true" onClick={closeRecord} />}
+              <div
+                ref={panelRef}
+                className="wq-record"
+                tabIndex={-1}
+                role={compact ? 'dialog' : 'region'}
+                aria-modal={compact ? true : undefined}
+                aria-label="Chi tiết hồ sơ"
+              >
+                {recordPanel}
+              </div>
+            </>
           )}
         </div>
-
-        <div className="flex flex-col gap-2 border-t border-slate-100 bg-white px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            Hiển thị <span className="font-bold text-slate-700">{pageFeatures.length}</span> trong{' '}
-            <span className="font-bold text-slate-700">{loadingPage || (isSynchronized && !matchesRequest) ? '—' : totalResults.toLocaleString('vi-VN')}</span> kết quả
-          </p>
-          {pageCount > 1 && (
-            <div className="flex items-center gap-2">
-              <button type="button" className="ghost-btn min-h-9 !px-2.5" disabled={loadingPage || activePage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} aria-label="Trang trước">
-                <ChevronLeft className="size-4" />
-              </button>
-              <span className="min-w-20 text-center font-semibold text-slate-600">Trang {activePage}/{pageCount}</span>
-              <button type="button" className="ghost-btn min-h-9 !px-2.5" disabled={loadingPage || activePage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} aria-label="Trang sau">
-                <ChevronRight className="size-4" />
-              </button>
-            </div>
-          )}
-        </div>
-        </>}
-      </div>
-      {recordPanel}
       </div>
     </section>
   )

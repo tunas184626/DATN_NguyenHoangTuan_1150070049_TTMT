@@ -188,7 +188,7 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-bold text-slate-800">Báo cáo vận hành</h1>
-            <p className="mt-0.5 text-xs text-slate-500">Theo dõi SLA, ảnh hưởng cấp nước và đối soát hồ sơ theo kỳ.</p>
+            <p className="mt-0.5 text-xs text-slate-500">Theo dõi tiến độ xử lý, ảnh hưởng cấp nước và đối soát hồ sơ theo kỳ.</p>
           </div>
           <button type="button" onClick={handlePrint} disabled={loading} className="primary-btn disabled:opacity-50">
             <Download className="mr-2 size-4" /> Xuất PDF
@@ -218,7 +218,7 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
           <button type="button" onClick={handleReset} disabled={loading} className="ghost-btn self-end">Đặt lại</button>
         </div>
         {error && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</div>}
-        {report.trace.source === 'local' && !loading && <p className="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">Phạm vi thiết bị: chỉ tổng hợp dữ liệu hiện đã tải và bản nháp; không đại diện toàn bộ database. Hồ sơ thiếu ngày hoàn tất không được đưa vào mẫu SLA.</p>}
+        {report.trace.source === 'local' && !loading && <p className="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">Phạm vi thiết bị: chỉ tổng hợp dữ liệu hiện đã tải và bản nháp; không đại diện toàn bộ database. Hồ sơ thiếu ngày hoàn tất không được đưa vào tỷ lệ đúng hạn.</p>}
       </section>
 
       <div className="report-print-sheet space-y-3">

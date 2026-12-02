@@ -1936,7 +1936,7 @@ function IncidentList({ incidents, selectedId, onSelectIncident }: IncidentListP
                     {getIncidentStatusMeta(incident.properties.status).label}
                   </span>
                   {incident.properties.overdue && incident.properties.status !== 'resolved' && (
-                    <span className="status-chip ml-2 border-rose-200 bg-rose-50 text-rose-700">Quá hạn SLA</span>
+                    <span className="status-chip ml-2 border-rose-200 bg-rose-50 text-rose-700">Quá hạn xử lý</span>
                   )}
                 </div>
               </button>
@@ -2007,7 +2007,18 @@ function WebGISDashboardPage() {
     cacheFeature,
   } = useWebGISData()
 
-  const [viewMode, setViewMode] = useState<ViewMode>('map')
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      const saved = sessionStorage.getItem('webgis-view-mode-v1')
+      if (saved === 'map' || saved === 'manage' || saved === 'report') return saved
+    } catch { /* ignore storage errors */ }
+    return 'map'
+  })
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('webgis-view-mode-v1', viewMode)
+    } catch { /* ignore storage errors */ }
+  }, [viewMode])
   const [mapExperience, setMapExperience] = useState<MapExperience>(readMapExperience)
   const [showSettings, setShowSettings] = useState(false)
   const [mapMode, setMapMode] = useState<MapMode>('osm')

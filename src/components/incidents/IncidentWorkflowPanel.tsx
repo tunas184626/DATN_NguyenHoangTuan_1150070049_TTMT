@@ -61,7 +61,7 @@ function historyLabel(item: IncidentHistoryItem): string {
   if (item.eventType === 'assignment_changed') return 'Đã phân công người xử lý'
   if (item.eventType === 'attachment_added') return 'Đã thêm hình ảnh hiện trường'
   if (item.eventType === 'comment') return 'Đã thêm trao đổi'
-  if (item.eventType === 'escalated') return 'Đã nâng mức cảnh báo SLA'
+  if (item.eventType === 'escalated') return 'Đã nâng mức cảnh báo quá hạn'
   if (item.eventType === 'assets_linked') return 'Đã cập nhật tài sản liên quan'
   return `${item.fromStatus ? getIncidentStatusMeta(item.fromStatus).label : 'Khởi tạo'} → ${getIncidentStatusMeta(item.toStatus).label}`
 }
@@ -203,7 +203,7 @@ export function IncidentWorkflowPanel({
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <Clock3 className={`size-3.5 ${isOverdue ? 'text-rose-600' : isResolved ? 'text-emerald-600' : 'text-sky-600'}`} />
-              SLA xử lý
+              Thời hạn xử lý
             </p>
             <p
               className={`mt-1 text-sm font-bold ${
@@ -237,7 +237,7 @@ export function IncidentWorkflowPanel({
                 ? 'Đã ở mức cảnh báo tối đa'
                 : !note.trim()
                   ? 'Nhập ghi chú bên dưới để nâng cảnh báo'
-                  : 'Sẵn sàng gửi cảnh báo SLA'}
+                  : 'Sẵn sàng gửi cảnh báo quá hạn'}
             </span>
             <button
               type="button"

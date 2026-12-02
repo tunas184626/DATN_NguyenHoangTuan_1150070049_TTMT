@@ -146,7 +146,7 @@ export function buildReportRecommendations(report: ReportSummaryData): string[] 
   if (metrics.unassignedOpen) actions.push(`Phân công người phụ trách cho ${metrics.unassignedOpen} sự cố đang mở chưa có người nhận.`)
   const interrupted = report.serviceImpact.find((item) => item.key === 'interrupted')?.value ?? 0
   if (interrupted) actions.push(`Đối soát ${interrupted} hồ sơ có ngừng cấp nước trong kỳ; xác nhận phạm vi ảnh hưởng và kết quả khôi phục.`)
-  if (metrics.resolvedMissingTiming || metrics.openMissingDeadline) actions.push(`Bổ sung dữ liệu thời gian: ${metrics.resolvedMissingTiming} hồ sơ hoàn tất chưa đủ để tính SLA, ${metrics.openMissingDeadline} hồ sơ mở thiếu hạn xử lý.`)
+  if (metrics.resolvedMissingTiming || metrics.openMissingDeadline) actions.push(`Bổ sung dữ liệu thời gian: ${metrics.resolvedMissingTiming} hồ sơ hoàn tất chưa đủ để tính tỷ lệ đúng hạn, ${metrics.openMissingDeadline} hồ sơ mở thiếu hạn xử lý.`)
   if (metrics.resolvedLate) actions.push(`Phân tích nguyên nhân ${metrics.resolvedLate} sự cố hoàn tất trễ hạn để điều chỉnh điều phối và vật tư.`)
   return actions
 }

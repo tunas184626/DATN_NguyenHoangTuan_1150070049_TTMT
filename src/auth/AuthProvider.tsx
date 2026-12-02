@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { AuthContext } from './AuthContext'
+import { AuthContext, type AuthContextValue } from './AuthContext'
 import { getSupabaseClient, isAuthConfigured } from '../services/supabaseClient'
 import { apiRequest } from '../services/apiClient'
+
+type Profile = NonNullable<AuthContextValue['profile']>
+const localProfile: Profile = { displayName: 'Local Admin', role: 'admin' }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(isAuthConfigured)
-  const [profileLoading, setProfileLoading] = useState(false)
-  const [profile, setProfile] = useState<{ displayName: string; role: 'admin' | 'manager' | 'technician' } | null>(
-    isAuthConfigured ? null : { displayName: 'Local Admin', role: 'admin' },
-  )
-  const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileResult, setProfileResult] = useState<{
+    user: User
+    profile: Profile | null
+    error: string | null
+  } | null>(null)
 
   useEffect(() => {
     if (!isAuthConfigured) return
@@ -24,16 +27,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data } = await client.auth.getSession()
         if (!active) return
         setUser(data.session?.user ?? null)
-        setProfileLoading(Boolean(data.session?.user))
         setLoading(false)
-        const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+        const { data: listener } = client.auth.onAuthStateChange((event, session) => {
           if (!active) return
-          setUser(session?.user ?? null)
-          setProfileLoading(Boolean(session?.user))
-          if (!session?.user) {
-            setProfile(null)
-            setProfileError(null)
-          }
+          const nextUser = session?.user ?? null
+          // Background events for the same user keep the current profile and workspace mounted.
+          setUser((current) => event !== 'USER_UPDATED' && current?.id === nextUser?.id ? current : nextUser)
           setLoading(false)
         })
         unsubscribe = () => listener.subscription.unsubscribe()
@@ -53,24 +52,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isAuthConfigured || !user) return
     let active = true
-    void apiRequest<{ profile: { displayName: string; role: 'admin' | 'manager' | 'technician' } }>(
-      '/auth/me', { method: 'GET' },
-    )
+    const controller = new AbortController()
+    void apiRequest<{ profile: Profile }>('/auth/me', { method: 'GET', signal: controller.signal })
       .then((response) => {
-        if (!active) return
-        setProfile(response.profile)
-        setProfileError(null)
+        if (active) setProfileResult({ user, profile: response.profile, error: null })
       })
       .catch((reason) => {
         if (!active) return
-        setProfile(null)
-        setProfileError(reason instanceof Error ? reason.message : 'Tài khoản chưa được cấp quyền')
+        setProfileResult({ user, profile: null, error: reason instanceof Error ? reason.message : 'Tài khoản chưa được cấp quyền' })
       })
-      .finally(() => {
-        if (active) setProfileLoading(false)
-      })
-    return () => { active = false }
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [user])
+
+  const currentProfile = profileResult?.user === user ? profileResult : null
+  const profileLoading = Boolean(user && !currentProfile)
+  const profile = isAuthConfigured ? currentProfile?.profile ?? null : localProfile
+  const profileError = currentProfile?.error ?? null
 
   const value = useMemo(() => ({
     configured: isAuthConfigured,

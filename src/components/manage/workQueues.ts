@@ -3,7 +3,7 @@ import type { IncidentWorkQueue, OperationsSummary } from '../../types/operation
 
 export const WORK_QUEUES: Array<{ key: IncidentWorkQueue; label: string; countKey: keyof Pick<OperationsSummary, 'unassignedIncidents' | 'overdueIncidents' | 'highPriorityIncidents' | 'inProgressIncidents'>; hint: string }> = [
   { key: 'unassigned', label: 'Chờ phân công', countKey: 'unassignedIncidents', hint: 'Sự cố mới chưa có người phụ trách' },
-  { key: 'overdue', label: 'Quá hạn SLA', countKey: 'overdueIncidents', hint: 'Sự cố đang mở đã quá hạn xử lý' },
+  { key: 'overdue', label: 'Quá hạn xử lý', countKey: 'overdueIncidents', hint: 'Sự cố đang mở đã quá hạn xử lý' },
   { key: 'high_priority', label: 'Ưu tiên cao', countKey: 'highPriorityIncidents', hint: 'Sự cố mức cao chưa được giải quyết' },
   { key: 'in_progress', label: 'Đang xử lý', countKey: 'inProgressIncidents', hint: 'Theo dõi công việc đang thực hiện' },
 ]
