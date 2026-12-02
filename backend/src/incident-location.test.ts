@@ -130,6 +130,7 @@ describe('incident locations belong to the explicitly reported object', () => {
   it('keeps the API asset code and version needed for matching the CAD source object', async () => {
     vi.mocked(apiGet).mockResolvedValue({ type: 'FeatureCollection', features: [serverAsset()], total: 1 })
     const result = await loadApiAssetsForViewport([106, 10, 107, 11], 14)
+    expect(vi.mocked(apiGet).mock.lastCall?.[0]).toContain('&limit=1000')
     const available = result.layers.waterPlant.features
     expect(available[0]?.properties).toMatchObject({ assetCode: 'CAD-selected', version: 7 })
     expect(buildIncidentAnchor({ kind: 'cadVector', feature: cad() }, metadata, available).assetId).toBe(serverAsset().properties.id)

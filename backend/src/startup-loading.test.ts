@@ -19,6 +19,7 @@ describe('startup loading budget and fallback', () => {
     expect(first).toBe(second)
     expect(apiGet).toHaveBeenCalledTimes(9)
     expect(apiGet.mock.calls[0]![0]).toContain('/incidents?')
+    expect(apiGet.mock.calls.slice(1).every(([path]) => path.endsWith('&limit=500'))).toBe(true)
     pending.forEach((resolve) => resolve())
     const result = await first
     expect(result.dataSource.mode).toBe('api')
@@ -32,11 +33,12 @@ describe('startup loading budget and fallback', () => {
       type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [106.42, 10.88] }, properties: { id: 'cad-1', type: 'water_plant', name: 'Nhà máy' } }],
     }) })
     vi.stubGlobal('fetch', fetch)
-    const { loadLayerDataWithFallback } = await import('../../src/data/dataService')
+    const { loadLayerDataWithFallback, loadOperationalCadLayers } = await import('../../src/data/dataService')
     const result = await loadLayerDataWithFallback()
     expect(result.dataSource.mode).toBe('cad')
     expect(result.data.waterPlant.features[0]?.properties.id).toBe('cad-1')
     expect(result.data.incidents.features).toHaveLength(0)
+    expect((await loadOperationalCadLayers()).waterPlant.features[0]?.properties.id).toBe('cad-1')
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch.mock.calls[0]![0]).toContain('operational-map-wgs84.geojson')
   })

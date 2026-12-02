@@ -1,16 +1,62 @@
-import { useEffect, useRef, useState } from 'react'
-import { DomEvent } from 'leaflet'
-import { Crosshair, LocateFixed } from 'lucide-react'
-import { CircleMarker, MapContainer, TileLayer, useMap, useMapEvents } from 'react-leaflet'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { circleMarker, DomEvent, latLngBounds, type GeoJSON as LeafletGeoJSON, type PathOptions } from 'leaflet'
+import { Crosshair, Layers, LocateFixed, Maximize2 } from 'lucide-react'
+import { CircleMarker, GeoJSON, MapContainer, Pane, TileLayer, useMap, useMapEvents } from 'react-leaflet'
+import { loadOperationalCadLayers } from '../../data/dataService'
+import type { AssetCollection, AssetFeature } from '../../types/gis'
+import { getFeatureBounds } from '../../utils/geo'
 import { MapResizeController } from './MapResizeController'
 
 interface Props {
   className?: string
   position: [number, number] | null
+  assets?: AssetFeature[]
   onChange: (position: [number, number]) => void
 }
 
 type PickerBasemap = 'streets' | 'satellite'
+const NETWORK_PANE = 'incident-location-infrastructure'
+const EMPTY_NETWORK: AssetCollection = { type: 'FeatureCollection', features: [] }
+
+const ASSET_STYLES: Record<string, PathOptions> = {
+  pipeline: { color: '#2563eb', weight: 2.5, opacity: 0.85 },
+  canal: { color: '#15803d', weight: 1.8, opacity: 0.72, fillColor: '#22c55e', fillOpacity: 0.12 },
+  supply_zone: { color: '#0d9488', weight: 1.5, opacity: 0.7, fillColor: '#14b8a6', fillOpacity: 0.1 },
+  boundary: { color: '#475569', weight: 1.4, opacity: 0.65, dashArray: '5 5', fillOpacity: 0.03 },
+  water_plant: { color: '#ffffff', weight: 2, fillColor: '#0f766e', fillOpacity: 0.95 },
+  raw_water_lake: { color: '#ffffff', weight: 1.8, fillColor: '#7c3aed', fillOpacity: 0.9 },
+}
+
+function computeAssetsBounds(assets: AssetFeature[]) {
+  const bounds = latLngBounds([])
+  for (const feature of assets) {
+    const extent = getFeatureBounds(feature)
+    if (extent) bounds.extend(extent)
+  }
+  return bounds.isValid() ? bounds : null
+}
+
+function InfrastructureLayer({ collection }: { collection: AssetCollection }) {
+  const layer = useRef<LeafletGeoJSON>(null)
+  useEffect(() => {
+    layer.current?.clearLayers().addData(collection)
+  }, [collection])
+
+  return (
+    <GeoJSON
+      ref={layer}
+      data={EMPTY_NETWORK}
+      interactive={false}
+      style={(feature) => ASSET_STYLES[String(feature?.properties?.type)] ?? { color: '#0284c7', weight: 2, opacity: 0.7 }}
+      pointToLayer={(feature, latlng) => {
+        const type = String(feature.properties?.type)
+        const style = ASSET_STYLES[type] ?? { color: '#ffffff', weight: 1.5, fillColor: '#0284c7', fillOpacity: 0.9 }
+        const radius = type === 'water_plant' ? 7 : type === 'raw_water_lake' ? 6 : 4.5
+        return circleMarker(latlng, { ...style, radius, pane: NETWORK_PANE, interactive: false })
+      }}
+    />
+  )
+}
 
 function PickLocation({ onChange }: Pick<Props, 'onChange'>) {
   const map = useMapEvents({
@@ -22,16 +68,24 @@ function PickLocation({ onChange }: Pick<Props, 'onChange'>) {
   return null
 }
 
-function CenterLocation({
+function MapViewController({
   position,
   focusTrigger,
+  assetsBounds,
+  initialFitReady,
+  fitNetworkTrigger,
 }: {
   position: [number, number] | null
   focusTrigger: number
+  assetsBounds: ReturnType<typeof latLngBounds> | null
+  initialFitReady: boolean
+  fitNetworkTrigger: number
 }) {
   const map = useMap()
   const latitude = position?.[0]
   const longitude = position?.[1]
+  const didInitialFit = useRef(false)
+  const lastFitTrigger = useRef(0)
 
   useEffect(() => {
     if (latitude !== undefined && longitude !== undefined) {
@@ -39,16 +93,54 @@ function CenterLocation({
     }
   }, [latitude, longitude, focusTrigger, map])
 
+  useEffect(() => {
+    if (!assetsBounds) return
+    if (fitNetworkTrigger !== lastFitTrigger.current) {
+      lastFitTrigger.current = fitNetworkTrigger
+      didInitialFit.current = true
+      map.fitBounds(assetsBounds, { padding: [24, 24], maxZoom: 14, animate: true })
+    } else if (initialFitReady && !didInitialFit.current && latitude === undefined && longitude === undefined) {
+      didInitialFit.current = true
+      map.fitBounds(assetsBounds, { padding: [24, 24], maxZoom: 14, animate: false })
+    }
+  }, [fitNetworkTrigger, initialFitReady, assetsBounds, latitude, longitude, map])
+
   return null
 }
 
-export function IncidentLocationPicker({ position, onChange, className = 'h-56' }: Props) {
+export function IncidentLocationPicker({ position, assets = EMPTY_NETWORK.features, onChange, className = 'h-56' }: Props) {
   const [mapStyle, setMapStyle] = useState<PickerBasemap>('streets')
+  const [showNetwork, setShowNetwork] = useState(true)
+  const [referenceFeatures, setReferenceFeatures] = useState<AssetFeature[] | null>(null)
   const [focusTrigger, setFocusTrigger] = useState(0)
+  const [fitNetworkTrigger, setFitNetworkTrigger] = useState(0)
   const [locating, setLocating] = useState(false)
   const [geoMessage, setGeoMessage] = useState('')
   const topControlsRef = useRef<HTMLDivElement>(null)
   const bottomControlsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let active = true
+    void loadOperationalCadLayers().then((layers) => {
+      if (active) setReferenceFeatures(Object.values(layers).flatMap((layer) => layer.features))
+    }, () => {
+      if (active) setReferenceFeatures([])
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const networkCollection = useMemo<AssetCollection>(() => {
+    const currentCodes = new Set(assets.map(({ properties }) => properties.assetCode || properties.id))
+    const reference = referenceFeatures?.filter(({ properties }) => !currentCodes.has(properties.id)) ?? []
+    return {
+      type: 'FeatureCollection',
+      features: [...reference, ...assets].filter((asset) => asset.geometry && asset.properties.type !== 'label'),
+    }
+  }, [assets, referenceFeatures])
+
+  const assetsBounds = useMemo(() => computeAssetsBounds(networkCollection.features), [networkCollection])
 
   useEffect(() => {
     for (const el of [topControlsRef.current, bottomControlsRef.current]) {
@@ -86,10 +178,11 @@ export function IncidentLocationPicker({ position, onChange, className = 'h-56' 
     >
       <MapContainer
         center={position ?? [10.8845, 106.4255]}
-        zoom={14}
+        zoom={position ? 14 : 13}
         className="h-full w-full"
         zoomControl={false}
         scrollWheelZoom
+        preferCanvas
       >
         <TileLayer
           key={mapStyle}
@@ -106,6 +199,11 @@ export function IncidentLocationPicker({ position, onChange, className = 'h-56' 
           maxNativeZoom={19}
           maxZoom={21}
         />
+        {showNetwork && networkCollection.features.length > 0 && (
+          <Pane name={NETWORK_PANE} style={{ zIndex: 390 }}>
+            <InfrastructureLayer collection={networkCollection} />
+          </Pane>
+        )}
         {position && (
           <>
             <CircleMarker
@@ -121,7 +219,13 @@ export function IncidentLocationPicker({ position, onChange, className = 'h-56' 
           </>
         )}
         <PickLocation onChange={onChange} />
-        <CenterLocation position={position} focusTrigger={focusTrigger} />
+        <MapViewController
+          position={position}
+          focusTrigger={focusTrigger}
+          assetsBounds={assetsBounds}
+          initialFitReady={showNetwork && referenceFeatures !== null}
+          fitNetworkTrigger={fitNetworkTrigger}
+        />
         <MapResizeController />
       </MapContainer>
 
@@ -139,26 +243,42 @@ export function IncidentLocationPicker({ position, onChange, className = 'h-56' 
           </span>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur-sm">
-          {(
-            [
-              ['streets', 'Bản đồ'],
-              ['satellite', 'Vệ tinh'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setMapStyle(key)}
-              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
-                mapStyle === key
-                  ? 'bg-teal-700 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="pointer-events-auto flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowNetwork((prev) => !prev)}
+            aria-pressed={showNetwork}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-sm transition ${
+              showNetwork
+                ? 'border-teal-600/30 bg-teal-700 text-white'
+                : 'border-slate-200/90 bg-white/95 text-slate-600 hover:bg-slate-50'
+            }`}
+            title="Bật/tắt lớp mạng lưới hạ tầng trên bản đồ chọn vị trí"
+          >
+            <Layers className="size-3" />
+            Hạ tầng
+          </button>
+          <div className="flex items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white/95 p-0.5 shadow-sm backdrop-blur-sm">
+            {(
+              [
+                ['streets', 'Bản đồ'],
+                ['satellite', 'Vệ tinh'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setMapStyle(key)}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                  mapStyle === key
+                    ? 'bg-teal-700 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -176,6 +296,17 @@ export function IncidentLocationPicker({ position, onChange, className = 'h-56' 
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
+          {assetsBounds && (
+            <button
+              type="button"
+              onClick={() => setFitNetworkTrigger((count) => count + 1)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50"
+              title="Thu phóng về khu vực mạng lưới hạ tầng"
+            >
+              <Maximize2 className="size-3 text-teal-700" />
+              Về mạng lưới
+            </button>
+          )}
           {position && (
             <button
               type="button"

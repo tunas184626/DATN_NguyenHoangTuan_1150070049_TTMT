@@ -512,6 +512,7 @@ export function IncidentIntakeModal({
                 <IncidentLocationPicker
                   className="min-h-[270px] flex-1"
                   position={position}
+                  assets={availableAssets}
                   onChange={([lat, lng]) => changePosition(lat.toFixed(6), lng.toFixed(6))}
                 />
 

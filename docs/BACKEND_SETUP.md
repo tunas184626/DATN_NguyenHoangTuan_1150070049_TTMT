@@ -73,7 +73,7 @@ npm run db:seed
 npm run supabase:check
 ```
 
-Kết quả seed chuẩn hiện tại: 3 nhà máy nước và 416 tuyến ống. Import dùng `asset_code` nguồn làm khóa nên chạy lại không tạo bản ghi trùng. Các tuyến ống CAD được giữ trạng thái chờ kiểm chứng nghiệp vụ.
+Seed xử lý 1.846 đối tượng WGS84, gồm 3 nhà máy nước, 8 hồ nước thô, 416 tuyến ống, 1.393 đối tượng kênh/thủy lợi, 18 khu vực cấp nước và 8 đối tượng ranh giới. Import dùng `asset_code` nguồn làm khóa, chỉ cập nhật hồ sơ CAD còn nguyên từ lần seed trước và giữ các chỉnh sửa nghiệp vụ.
 
 Sau khi tạo tài khoản trong Supabase Authentication, cấp quyền ứng dụng bằng UUID của tài khoản:
 
@@ -127,4 +127,4 @@ Trên Supabase, migration tự thêm `public.incidents` vào publication `supaba
 - Dữ liệu CAD model-space nguồn: `EPSG:9210`.
 - Geometry trong API/PostGIS: `EPSG:4326`.
 - Migration ràng buộc SRID 4326 và tạo GiST index.
-- Seed nhập nhóm `water_plant` và các tuyến `pipeline` từ output WGS84 đã qua kiểm tra CRS; tuyến tham chiếu vẫn giữ trạng thái chờ kiểm chứng nghiệp vụ.
+- Seed nhập các lớp hạ tầng từ bản xuất WGS84 đã qua kiểm tra CRS. Tuyến tham chiếu vẫn giữ trạng thái chờ kiểm chứng nghiệp vụ.

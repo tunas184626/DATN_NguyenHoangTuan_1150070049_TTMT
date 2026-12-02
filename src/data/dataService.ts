@@ -328,8 +328,19 @@ export async function loadApiIncidents(signal?: AbortSignal): Promise<IncidentCo
   }
 }
 
-export async function loadOperationalCadLayers(url = toPublicUrl(CAD_OPERATIONAL_WGS84_URL)): Promise<Record<CadLayerKey, AssetCollection>> {
-  const response = await fetch(url)
+type OperationalCadLayers = Record<CadLayerKey, AssetCollection>
+let operationalCadRequest: Promise<OperationalCadLayers> | null = null
+
+export function loadOperationalCadLayers(): Promise<OperationalCadLayers> {
+  operationalCadRequest ??= fetchOperationalCadLayers().catch((error: unknown) => {
+    operationalCadRequest = null
+    throw error
+  })
+  return operationalCadRequest
+}
+
+async function fetchOperationalCadLayers(): Promise<OperationalCadLayers> {
+  const response = await fetch(toPublicUrl(CAD_OPERATIONAL_WGS84_URL))
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
   const rawCollection = (await response.json()) as { type?: string; features?: unknown[] }
@@ -430,7 +441,7 @@ async function initializeLayerData(): Promise<InitialData> {
   let loadedCadFeatureCount = 0
   const operationalUrl = toPublicUrl(CAD_OPERATIONAL_WGS84_URL)
   try {
-    const operationalLayers = await loadOperationalCadLayers(operationalUrl)
+    const operationalLayers = await loadOperationalCadLayers()
     for (const layerKey of CAD_LAYER_KEYS) {
       const collection = operationalLayers[layerKey]
       data[layerKey] = collection

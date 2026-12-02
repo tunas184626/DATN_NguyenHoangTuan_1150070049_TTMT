@@ -257,7 +257,10 @@ interface TopbarProps {
   onSelectResult: (id: string) => void
   viewMode: ViewMode
   onViewModeChange: (mode: ViewMode) => void
+  openIncidentCount: number
+  hasUrgentIncident?: boolean
   userEmail?: string
+  userRoleLabel?: string
   onSignOut?: () => void
 }
 
@@ -1483,9 +1486,14 @@ function Topbar({
   onSelectResult,
   viewMode,
   onViewModeChange,
+  openIncidentCount,
+  hasUrgentIncident = false,
   userEmail,
+  userRoleLabel = 'Người dùng',
   onSignOut,
 }: TopbarProps) {
+  const incidentBadgeLabel = openIncidentCount > 99 ? '+99' : `+${openIncidentCount}`
+
   return (
     <header className="panel relative z-[900] mx-3 mt-3 flex h-[72px] items-center gap-3 px-4 lg:px-6">
       <div className="shrink-0">
@@ -1534,19 +1542,37 @@ function Topbar({
           ['map', 'Bản đồ', MapPin],
           ['manage', 'Quản lý', ListChecks],
           ['report', 'Báo cáo', BarChart3],
-        ] as const).map(([mode, label, Icon]) => (
-          <button
-            key={mode}
-            type="button"
-            onClick={() => onViewModeChange(mode)}
-            className={`flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
-              viewMode === mode ? 'bg-white text-water-800 shadow-sm' : 'text-slate-600 hover:text-water-800'
-            }`}
-          >
-            <Icon className="size-4" />
-            {label}
-          </button>
-        ))}
+        ] as const).map(([mode, label, Icon]) => {
+          const showBadge = mode === 'manage' && openIncidentCount > 0
+          return (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onViewModeChange(mode)}
+              title={showBadge ? `Có ${openIncidentCount} sự cố đang mở` : undefined}
+              className={`relative flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition ${
+                viewMode === mode ? 'bg-white text-water-800 shadow-sm' : 'text-slate-600 hover:text-water-800'
+              }`}
+            >
+              <Icon className="size-4" />
+              <span>{label}</span>
+              {showBadge && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white shadow-sm"
+                  aria-label={`${openIncidentCount} sự cố đang mở`}
+                >
+                  {hasUrgentIncident && (
+                    <span className="relative flex size-1.5" aria-hidden="true">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-200 opacity-90" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-white" />
+                    </span>
+                  )}
+                  {incidentBadgeLabel}
+                </span>
+              )}
+            </button>
+          )
+        })}
       </nav>
 
       {onSignOut ? (
@@ -1554,7 +1580,7 @@ function Topbar({
           {userEmail && (
             <div className="hidden max-w-32 xl:block">
               <p className="truncate text-xs font-semibold text-slate-700">{userEmail}</p>
-              <p className="text-[11px] text-slate-400">Người dùng</p>
+              <p className="text-[11px] text-slate-400">{userRoleLabel}</p>
             </div>
           )}
           <button type="button" onClick={onSignOut} className="ghost-btn h-8 w-8 !px-0" title="Đăng xuất" aria-label="Đăng xuất">
@@ -1573,11 +1599,29 @@ function Topbar({
           ['map', 'Bản đồ', MapPin],
           ['manage', 'Quản lý', ListChecks],
           ['report', 'Báo cáo', BarChart3],
-        ] as const).map(([mode, label, Icon]) => (
-          <button key={mode} type="button" onClick={() => onViewModeChange(mode)} className={`flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${viewMode === mode ? 'bg-water-600 text-white' : 'text-slate-600'}`}>
-            <Icon className="size-4" /> {label}
-          </button>
-        ))}
+        ] as const).map(([mode, label, Icon]) => {
+          const showBadge = mode === 'manage' && openIncidentCount > 0
+          return (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onViewModeChange(mode)}
+              className={`relative flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold ${viewMode === mode ? 'bg-water-600 text-white' : 'text-slate-600'}`}
+            >
+              <Icon className="size-4" />
+              <span>{label}</span>
+              {showBadge && (
+                <span
+                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                    viewMode === mode ? 'bg-white text-rose-600' : 'bg-rose-600 text-white'
+                  }`}
+                >
+                  {incidentBadgeLabel}
+                </span>
+              )}
+            </button>
+          )
+        })}
         {onSignOut && (
           <button type="button" onClick={onSignOut} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg border-l border-slate-200 text-slate-500" aria-label="Đăng xuất">
             <LogOut className="size-4" />
@@ -1998,6 +2042,7 @@ function WebGISDashboardPage() {
   const [cadReportPosition, setCadReportPosition] = useState<{ featureId: string; position: [number, number] } | null>(null)
   const [editingFeature, setEditingFeature] = useState<AssetFeature | null>(null)
   const [toastQueue, setToastQueue] = useState<ToastState[]>([])
+  const [toastPaused, setToastPaused] = useState(false)
   const [viewportAssets, setViewportAssets] = useState<ViewportAssetsResult | null>(null)
   const [viewportLoading, setViewportLoading] = useState(false)
   const [viewportError, setViewportError] = useState<string | null>(null)
@@ -2024,37 +2069,65 @@ function WebGISDashboardPage() {
     localStorage.setItem(CAD_CURATED_WORKS_STORAGE_KEY, JSON.stringify(curatedMainWorks))
   }, [curatedMainWorks])
 
+  const openIncidentCount = useMemo(
+    () => incidents.filter((item) => item.properties.status !== 'resolved').length,
+    [incidents],
+  )
+  const hasUrgentIncident = useMemo(
+    () => incidents.some(
+      (item) => item.properties.status === 'new' || (item.properties.status !== 'resolved' && Boolean(item.properties.overdue)),
+    ),
+    [incidents],
+  )
+  const userRoleLabel = profile?.role === 'admin'
+    ? 'Quản trị viên'
+    : profile?.role === 'manager'
+      ? 'Quản lý'
+      : profile?.role === 'technician'
+        ? 'Kỹ thuật viên'
+        : 'Người dùng'
+  const isDispatchRole = !authConfigured || profile?.role === 'admin' || profile?.role === 'manager'
+
   const activeToast = toastQueue[0] ?? null
   const enqueueToast = useCallback((toast: Omit<ToastState, 'id'>) => {
     toastCounter.current += 1
     setToastQueue((current) => [...current, { ...toast, id: toastCounter.current }])
   }, [])
   const dismissToast = useCallback(() => {
+    setToastPaused(false)
     setToastQueue((current) => current.slice(1))
   }, [])
 
   useEffect(() => {
-    if (!activeToast) return
-    const timeout = window.setTimeout(dismissToast, 6000)
+    if (!activeToast || toastPaused) return
+    const duration = activeToast.tone === 'error' ? 8000 : 6000
+    const timeout = window.setTimeout(dismissToast, duration)
     return () => window.clearTimeout(timeout)
-  }, [activeToast, dismissToast])
+  }, [activeToast, dismissToast, toastPaused])
 
   useEffect(() => {
     if (!incidentRealtimeEvent) return
     const eventKey = `${incidentRealtimeEvent.id}:${incidentRealtimeEvent.eventType}:${incidentRealtimeEvent.occurredAt}`
     if (eventKey === realtimeToastHandledKey.current) return
     realtimeToastHandledKey.current = eventKey
-    if (incidentRealtimeEvent.actorId === user?.id) return
+    if (incidentRealtimeEvent.actorId && incidentRealtimeEvent.actorId === user?.id) return
     const incident = incidents.find((item) => item.properties.id === incidentRealtimeEvent.id)
+    const isInsert = incidentRealtimeEvent.eventType === 'INSERT'
     enqueueToast({
-      title: incidentRealtimeEvent.eventType === 'INSERT' ? 'Có sự cố mới' : 'Sự cố vừa được cập nhật',
+      title: isInsert
+        ? (isDispatchRole ? 'Sự cố mới cần điều phối' : 'Có sự cố mới được ghi nhận')
+        : 'Sự cố vừa được cập nhật',
       message: incident
-        ? `${incident.properties.incidentCode} · ${getIncidentStatusMeta(incident.properties.status).label}`
-        : 'Danh sách sự cố đã thay đổi',
-      tone: incidentRealtimeEvent.eventType === 'INSERT' ? 'error' : 'info',
+        ? isInsert
+          ? `${incident.properties.incidentCode} · ${incident.properties.name}${incident.properties.address ? ` — ${incident.properties.address}` : ''}`
+          : `${incident.properties.incidentCode} · ${getIncidentStatusMeta(incident.properties.status).label}`
+        : isInsert
+          ? 'Có sự cố mới vừa được ghi nhận. Bấm để xem chi tiết.'
+          : 'Danh sách sự cố đã thay đổi',
+      tone: isInsert ? 'error' : 'info',
       ...(incidentRealtimeEvent.eventType === 'DELETE' ? {} : { featureId: incidentRealtimeEvent.id }),
     })
-  }, [enqueueToast, incidentRealtimeEvent, incidents, user?.id])
+  }, [enqueueToast, incidentRealtimeEvent, incidents, isDispatchRole, user?.id])
 
   const handleViewportChange = useCallback((
     bbox: [number, number, number, number],
@@ -2621,7 +2694,10 @@ function WebGISDashboardPage() {
         onSelectResult={handleSelectSearchResult}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
+        openIncidentCount={openIncidentCount}
+        hasUrgentIncident={hasUrgentIncident}
         userEmail={user?.email}
+        userRoleLabel={userRoleLabel}
         onSignOut={authConfigured ? () => { void signOut() } : undefined}
       />
 
@@ -2950,8 +3026,10 @@ function WebGISDashboardPage() {
           dismissToast()
           setMapMode('osm')
           setViewMode('map')
+          openDetailPanel()
           if (featureId) handleFocusFeature(featureId)
         } : undefined}
+        onHoverChange={setToastPaused}
         onClose={dismissToast}
       />}
     </main>

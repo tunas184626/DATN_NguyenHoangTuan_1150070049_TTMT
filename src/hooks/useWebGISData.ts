@@ -615,20 +615,56 @@ export function useWebGISData() {
     return loadApiAssetsForViewport(bbox, zoom, controller.signal)
   }, [dataSource?.mode])
 
+  const knownIncidentIdsRef = useRef<Set<string> | null>(null)
+
+  useEffect(() => {
+    if (!data) return
+    if (knownIncidentIdsRef.current === null) {
+      knownIncidentIdsRef.current = new Set(data.incidents.features.map((item) => item.properties.id))
+      return
+    }
+    for (const item of data.incidents.features) {
+      knownIncidentIdsRef.current.add(item.properties.id)
+    }
+  }, [data])
+
   useEffect(() => {
     if (dataSource?.mode !== 'api') return
     let active = true
     let unsubscribe: (() => void) | undefined
+    let refreshing = false
+    const refreshController = new AbortController()
     const refresh = () => {
-      void loadApiIncidents()
+      if (refreshing) return
+      refreshing = true
+      void loadApiIncidents(refreshController.signal)
         .then((collection) => {
           if (!active) return
+          const knownIds = knownIncidentIdsRef.current
+          if (knownIds !== null) {
+            const newlyArrived = collection.features.filter(
+              (item) => !knownIds.has(item.properties.id) && item.properties.status !== 'resolved',
+            )
+            for (const item of collection.features) {
+              knownIds.add(item.properties.id)
+            }
+            if (newlyArrived.length > 0) {
+              const latest = newlyArrived[0]
+              setIncidentRealtimeEvent({
+                id: latest.properties.id,
+                eventType: 'INSERT',
+                actorId: null,
+                occurredAt: Date.now(),
+              })
+            }
+          }
           setData((current) => current ? {
             ...current,
             incidents: { ...current.incidents, features: mergeLocalDrafts({ ...current, incidents: { ...current.incidents, features: collection.features } }, loadLocalDrafts()).incidents.features },
           } : current)
         })
         .catch(() => undefined)
+        .finally(() => { refreshing = false })
     }
     const refreshInterval = window.setInterval(refresh, 60_000)
 
@@ -648,8 +684,10 @@ export function useWebGISData() {
       void apiRequest<IncidentFeature>(`/incidents/${encodeURIComponent(event.id)}`, { method: 'GET' })
         .then((incident) => {
           if (!active) return
+          const alreadyKnown = knownIncidentIdsRef.current?.has(event.id)
+          knownIncidentIdsRef.current?.add(event.id)
           replaceIncident(incident)
-          setIncidentRealtimeEvent(event)
+          if (event.eventType !== 'INSERT' || !alreadyKnown) setIncidentRealtimeEvent(event)
         })
         .catch(() => undefined)
     }).then((cleanup) => {
@@ -659,6 +697,7 @@ export function useWebGISData() {
 
     return () => {
       active = false
+      refreshController.abort()
       window.clearInterval(refreshInterval)
       unsubscribe?.()
     }

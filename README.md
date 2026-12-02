@@ -54,6 +54,8 @@ npm run db:seed
 npm run dev:backend
 ```
 
+Với cơ sở dữ liệu local đã chạy trước đây, kéo code mới, chạy `git lfs pull` và `npm run db:seed` nếu muốn nạp thêm các lớp CAD WGS84. Seed giữ các hồ sơ đã được tạo hoặc chỉnh sửa qua ứng dụng.
+
 Kiểm tra:
 
 - `GET http://localhost:3001/api/health/live`
@@ -101,7 +103,7 @@ Không commit `.env`, password database hoặc Supabase secret/service-role key.
    npm run db:seed
    ```
 
-   Seed hiện nhập idempotent 3 nhà máy nước và 416 tuyến ống WGS84. Tuyến ống được đánh dấu `pending_data`/`referenceOnly` cho tới khi nghiệm thu nghiệp vụ.
+   Seed nhập 1.846 đối tượng CAD WGS84, gồm nhà máy nước, hồ nước thô, tuyến ống, kênh/thủy lợi, khu vực cấp nước và ranh giới. Các đối tượng mới được đánh dấu `pending_data` cho tới khi nghiệm thu nghiệp vụ.
 5. Tạo user tại Supabase Authentication, lấy UUID rồi cấp vai trò:
 
    ```powershell

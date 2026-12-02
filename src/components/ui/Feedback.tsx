@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
+import { AlertCircle, ArrowRight, BellRing, CheckCircle2, Info, X } from 'lucide-react'
 
 export type ToastTone = 'success' | 'error' | 'info'
 
@@ -15,6 +15,7 @@ interface ToastProps {
   onAction?: () => void
   onClose: () => void
   queuedCount?: number
+  onHoverChange?: (hovered: boolean) => void
 }
 
 interface RegionErrorProps {
@@ -31,18 +32,21 @@ export function Skeleton({ className = '' }: { className?: string }) {
 const TOAST_TONES = {
   success: {
     icon: CheckCircle2,
-    border: 'border-emerald-200',
-    iconColor: 'text-emerald-600',
+    border: 'border-emerald-200 border-l-emerald-600',
+    iconBg: 'bg-emerald-50 text-emerald-600',
+    actionText: 'text-emerald-700 hover:text-emerald-900',
   },
   error: {
-    icon: AlertCircle,
-    border: 'border-rose-200',
-    iconColor: 'text-rose-600',
+    icon: BellRing,
+    border: 'border-rose-200 border-l-rose-600',
+    iconBg: 'bg-rose-50 text-rose-600',
+    actionText: 'text-rose-700 hover:text-rose-900',
   },
   info: {
     icon: Info,
-    border: 'border-sky-200',
-    iconColor: 'text-sky-600',
+    border: 'border-sky-200 border-l-sky-600',
+    iconBg: 'bg-sky-50 text-sky-600',
+    actionText: 'text-water-700 hover:text-water-900',
   },
 } as const
 
@@ -102,34 +106,58 @@ export function Toast({
   onAction,
   onClose,
   queuedCount = 0,
+  onHoverChange,
 }: ToastProps) {
   const meta = TOAST_TONES[tone]
   const Icon = meta.icon
+  const clickable = Boolean(onAction)
 
   return (
     <div
-      className={`fixed bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4.5rem))] left-3 right-3 z-[1600] flex items-start gap-3 rounded-xl border bg-white p-4 shadow-sm sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm ${meta.border}`}
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
+      className={`toast-slide-in-right fixed right-3 top-[86px] z-[1600] flex w-[calc(100%-1.5rem)] max-w-sm items-start gap-3 rounded-xl border border-l-4 bg-white/95 p-3.5 shadow-xl backdrop-blur-md transition sm:right-5 sm:top-[90px] ${meta.border} ${
+        clickable ? 'hover:bg-white' : ''
+      }`}
       role={tone === 'error' ? 'alert' : 'status'}
       aria-live={tone === 'error' ? 'assertive' : 'polite'}
     >
-      <Icon className={`mt-0.5 size-5 shrink-0 ${meta.iconColor}`} />
-      <div className="min-w-0 flex-1">
+      <span className={`mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg ${meta.iconBg}`}>
+        <Icon className="size-4" />
+      </span>
+      <div
+        className={`min-w-0 flex-1 ${clickable ? 'cursor-pointer' : ''}`}
+        onClick={clickable ? onAction : undefined}
+      >
         <div className="flex items-center gap-2">
-          <p className="font-semibold text-slate-800">{title}</p>
+          <p className="text-sm font-bold text-slate-800">{title}</p>
           {queuedCount > 0 && (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
               +{queuedCount}
             </span>
           )}
         </div>
-        {message && <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{message}</p>}
+        {message && <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-600">{message}</p>}
         {actionLabel && onAction && (
-          <button type="button" className="mt-2 text-sm font-semibold text-water-700 hover:text-water-900" onClick={onAction}>
+          <button
+            type="button"
+            className={`mt-2 inline-flex items-center gap-1 text-xs font-bold ${meta.actionText}`}
+            onClick={(event) => {
+              event.stopPropagation()
+              onAction()
+            }}
+          >
             {actionLabel}
+            <ArrowRight className="size-3.5" />
           </button>
         )}
       </div>
-      <button type="button" onClick={onClose} className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Đóng thông báo">
+      <button
+        type="button"
+        onClick={onClose}
+        className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+        aria-label="Đóng thông báo"
+      >
         <X className="size-4" />
       </button>
     </div>
