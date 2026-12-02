@@ -95,14 +95,12 @@ import {
 import {
   GeoJSON,
   MapContainer,
+  Marker,
   ZoomControl,
-  Popup,
-  Polyline,
-  Tooltip as LeafletTooltip,
   useMap,
-  CircleMarker,
 } from 'react-leaflet'
-import type { Layer } from 'leaflet'
+import { CircleMarker, circleMarker, divIcon, type GeoJSON as LeafletGeoJSON, type Layer, type LeafletMouseEvent, type Path } from 'leaflet'
+import type { Feature } from 'geojson'
 
 const CadBlueprintMap = lazy(() =>
   import('./components/map/CadBlueprintMap').then((module) => ({ default: module.CadBlueprintMap })),
@@ -143,6 +141,16 @@ const ASSET_LAYER_KEYS: LayerKey[] = [
   'canals',
   'supplyZones',
   'boundaries',
+  'labels',
+]
+
+const MAP_ASSET_LAYER_ORDER: LayerKey[] = [
+  'boundaries',
+  'supplyZones',
+  'canals',
+  'pipelines',
+  'rawWaterLakes',
+  'waterPlant',
   'labels',
 ]
 
@@ -309,9 +317,9 @@ interface MapPanelProps {
   data: LayerDataState
   visibleLayers: LayerVisibilityState
   selectedFeatureId: string | null
-  hoveredFeatureId: string | null
-  onHoverFeature: (id: string | null) => void
-  onSelectFeature: (id: string) => void
+  selectedPoint: [number, number] | null
+  onSelectFeature: (id: string, clickedPoint?: [number, number]) => void
+  onZoomToFeature: (id: string) => void
   flyToRequest: FlyToRequest | null
   onFlyHandled: () => void
   mapVersion: number
@@ -1202,20 +1210,31 @@ function applyFeatureStyle(
   dashArray?: string
 } {
   const base = LAYER_COLORS[layerKey]
-  const weight = selected ? 5 : hovered ? 4 : 3
+  const color = selected ? '#f59e0b' : base
+  const weight = selected ? 6 : hovered ? 4.5 : 3
   const fillOpacity =
     layerKey === 'boundaries' ? 0.04 : selected ? 0.35 : hovered ? 0.28 : 0.18
-  const opacity = selected ? 1 : hovered ? 0.92 : 0.75
+  const opacity = selected ? 1 : hovered ? 0.92 : 0.78
 
   return {
-    color: base,
+    color,
     weight,
     fillOpacity,
     opacity,
-    fillColor: base,
+    fillColor: color,
     dashArray: layerKey === 'boundaries' ? '6 6' : undefined,
   }
 }
+
+const SELECTED_POINT_ICON = divIcon({
+  className: 'selected-asset-target-pin',
+  html: `<div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+    <span style="position:absolute;inset:0;border-radius:9999px;background:rgba(245,158,11,0.28);border:2px solid #f59e0b;animation:ping 1.5s cubic-bezier(0,0,0.2,1) infinite;"></span>
+    <span style="position:relative;width:14px;height:14px;border-radius:9999px;background:#f59e0b;border:2.5px solid #ffffff;box-shadow:0 2px 8px rgba(15,23,42,0.45);"></span>
+  </div>`,
+  iconSize: [34, 34],
+  iconAnchor: [17, 17],
+})
 
 function MapFlyController({ request, onHandled }: { request: FlyToRequest | null; onHandled: () => void }) {
   const map = useMap()
@@ -1272,97 +1291,128 @@ function MapDataBoundsController({ data }: { data: LayerDataState }) {
   return null
 }
 
+const EMPTY_FEATURE_COLLECTION = { type: 'FeatureCollection' as const, features: [] as AnyMapFeature[] }
+
 function RenderFeatureLayer({
   layerKey,
   features,
   selectedFeatureId,
-  hoveredFeatureId,
-  onHoverFeature,
   onSelectFeature,
 }: {
   layerKey: LayerKey
   features: AnyMapFeature[]
   selectedFeatureId: string | null
-  hoveredFeatureId: string | null
-  onHoverFeature: (id: string | null) => void
-  onSelectFeature: (id: string) => void
+  onSelectFeature: (id: string, clickedPoint?: [number, number]) => void
 }) {
+  const geoJsonRef = useRef<LeafletGeoJSON>(null)
+  const selectedIdRef = useRef<string | null>(selectedFeatureId)
+  const onSelectRef = useRef(onSelectFeature)
+
+  useEffect(() => {
+    onSelectRef.current = onSelectFeature
+  }, [onSelectFeature])
+
+  const collection = useMemo(
+    () => ({ type: 'FeatureCollection' as const, features }),
+    [features],
+  )
+  const styleFeature = useCallback((feature?: Feature) => {
+    const featureId = (feature as AnyMapFeature | undefined)?.properties?.id
+    const selected = Boolean(featureId && featureId === selectedIdRef.current)
+    const style = applyFeatureStyle(layerKey, selected, false)
+    return feature?.geometry?.type === 'Point' ? { ...style, fillOpacity: selected ? 0.95 : 0.76 } : style
+  }, [layerKey])
+
+  useEffect(() => {
+    const group = geoJsonRef.current
+    if (!group) return
+    group.clearLayers()
+    if (collection.features.length > 0) {
+      group.addData(collection)
+    }
+  }, [collection])
+
+  useEffect(() => {
+    selectedIdRef.current = selectedFeatureId
+    const group = geoJsonRef.current
+    if (!group) return
+    group.eachLayer((childLayer) => {
+      const feature = (childLayer as Layer & { feature?: AnyMapFeature }).feature
+      const featureId = feature?.properties?.id
+      if (!featureId || !('setStyle' in childLayer)) return
+      const isSelected = featureId === selectedFeatureId
+      const style = applyFeatureStyle(layerKey, isSelected, false)
+      const isPoint = childLayer instanceof CircleMarker
+      ;(childLayer as Path).setStyle(
+        isPoint
+          ? { ...style, fillOpacity: isSelected ? 0.95 : 0.76 }
+          : style,
+      )
+      if (isPoint) childLayer.setRadius(layerKey === 'labels' ? 5 : isSelected ? 10 : 7)
+    })
+  }, [layerKey, selectedFeatureId])
+
   return (
-    <>
-      {features.map((feature) => {
-        const featureId = feature.properties.id
-        const selected = selectedFeatureId === featureId
-        const hovered = hoveredFeatureId === featureId
-
-        if (feature.geometry.type === 'Point') {
-          const center = getFeatureCenter(feature)
-          const markerStyle = applyFeatureStyle(layerKey, selected, hovered)
-          const markerRadius = layerKey === 'labels' ? 5 : selected ? 9 : hovered ? 8 : 7
-
-          return (
-            <CircleMarker
-              key={featureId}
-              center={center}
-              radius={markerRadius}
-              pathOptions={{
-                ...markerStyle,
-                fillOpacity: selected ? 0.9 : hovered ? 0.82 : 0.72,
-              }}
-              eventHandlers={{
-                click: () => onSelectFeature(featureId),
-                mouseover: () => onHoverFeature(featureId),
-                mouseout: () => onHoverFeature(null),
-              }}
-            >
-              <LeafletTooltip direction="top" opacity={0.95} permanent={layerKey === 'labels'}>
-                <div className="text-xs font-semibold">{feature.properties.name}</div>
-              </LeafletTooltip>
-              <Popup>
-                <div className="space-y-1 text-sm">
-                  <p className="font-semibold">{feature.properties.name}</p>
-                  <p>Loại: {mapFeatureTypeLabel(feature.properties.type)}</p>
-                </div>
-              </Popup>
-            </CircleMarker>
-          )
+    <GeoJSON
+      ref={geoJsonRef}
+      data={EMPTY_FEATURE_COLLECTION}
+      style={styleFeature}
+      pointToLayer={(feature, latlng) => {
+        const featureId = (feature as AnyMapFeature).properties?.id
+        const isSelected = Boolean(featureId && featureId === selectedIdRef.current)
+        const style = applyFeatureStyle(layerKey, isSelected, false)
+        const radius = layerKey === 'labels' ? 5 : isSelected ? 10 : 7
+        return circleMarker(latlng, {
+          ...style,
+          radius,
+          fillOpacity: isSelected ? 0.95 : 0.76,
+        })
+      }}
+      onEachFeature={(feature, layer: Layer) => {
+        const typedFeature = feature as unknown as AnyMapFeature
+        const featureId = typedFeature.properties?.id
+        const name = typedFeature.properties?.name
+        if (name) {
+          const label = document.createElement('span')
+          label.textContent = name
+          layer.bindTooltip(label, {
+            sticky: typedFeature.geometry?.type !== 'Point',
+            direction: 'top',
+            opacity: 0.95,
+            permanent: layerKey === 'labels',
+          })
         }
 
-        if (feature.geometry.type === 'LineString') {
-          return (
-            <Polyline
-              key={featureId}
-              positions={feature.geometry.coordinates.map(([lng, lat]) => [lat, lng])}
-              pathOptions={applyFeatureStyle(layerKey, selected, hovered)}
-              eventHandlers={{
-                click: () => onSelectFeature(featureId),
-                mouseover: () => onHoverFeature(featureId),
-                mouseout: () => onHoverFeature(null),
-              }}
-            >
-              <LeafletTooltip sticky>
-                <div className="text-xs font-semibold">{feature.properties.name}</div>
-              </LeafletTooltip>
-            </Polyline>
-          )
-        }
+        if (!featureId) return
 
-        return (
-          <GeoJSON
-            key={featureId}
-            data={feature as never}
-            style={() => applyFeatureStyle(layerKey, selected, hovered)}
-            eventHandlers={{
-              click: () => onSelectFeature(featureId),
-              mouseover: () => onHoverFeature(featureId),
-              mouseout: () => onHoverFeature(null),
-            }}
-            onEachFeature={(_, layer: Layer) => {
-              layer.bindTooltip(feature.properties.name)
-            }}
-          />
-        )
-      })}
-    </>
+        layer.on({
+          click: (event: LeafletMouseEvent) => {
+            const point = event.latlng.wrap()
+            onSelectRef.current(featureId, [point.lat, point.lng])
+          },
+          mouseover: () => {
+            if (!('setStyle' in layer)) return
+            const isSelected = featureId === selectedIdRef.current
+            const style = applyFeatureStyle(layerKey, isSelected, true)
+            ;(layer as Path).setStyle(
+              typedFeature.geometry?.type === 'Point'
+                ? { ...style, fillOpacity: isSelected ? 0.95 : 0.85 }
+                : style,
+            )
+          },
+          mouseout: () => {
+            if (!('setStyle' in layer)) return
+            const isSelected = featureId === selectedIdRef.current
+            const style = applyFeatureStyle(layerKey, isSelected, false)
+            ;(layer as Path).setStyle(
+              typedFeature.geometry?.type === 'Point'
+                ? { ...style, fillOpacity: isSelected ? 0.95 : 0.76 }
+                : style,
+            )
+          },
+        })
+      }}
+    />
   )
 }
 
@@ -1370,9 +1420,9 @@ function WebGISMapPanel({
   data,
   visibleLayers,
   selectedFeatureId,
-  hoveredFeatureId,
-  onHoverFeature,
+  selectedPoint,
   onSelectFeature,
+  onZoomToFeature,
   flyToRequest,
   onFlyHandled,
   mapVersion,
@@ -1414,7 +1464,7 @@ function WebGISMapPanel({
           onClick={() => {
             const targetId = selectedFeatureId ?? getFirstFeatureId(data)
             if (targetId) {
-              onSelectFeature(targetId)
+              onZoomToFeature(targetId)
             }
           }}
           className="ghost-btn h-9 px-3"
@@ -1457,18 +1507,19 @@ function WebGISMapPanel({
         <GeographicBaseMap focusEnabled={focusEnabled} onOpenSettings={onOpenSettings} />
         {geographicCadVisible && <GeographicCadOverlay focusPosition={geographicCadFocus} onFeaturesLoaded={onReferenceLoaded} />}
         <GeographicFocusMask features={focusFeatures} enabled={focusEnabled} />
-        {ASSET_LAYER_KEYS.map((layerKey) => visibleLayers[layerKey] && (
+        {MAP_ASSET_LAYER_ORDER.map((layerKey) => visibleLayers[layerKey] && (
           <RenderFeatureLayer
             key={layerKey}
             layerKey={layerKey}
             features={layerData[layerKey]}
             selectedFeatureId={selectedFeatureId}
-            hoveredFeatureId={hoveredFeatureId}
-            onHoverFeature={onHoverFeature}
             onSelectFeature={onSelectFeature}
           />
         ))}
         {visibleLayers.incidents && <IncidentAlertMarkers incidents={layerData.incidents} selectedId={selectedFeatureId} onSelect={onSelectFeature} />}
+        {selectedPoint && (
+          <Marker position={selectedPoint} icon={SELECTED_POINT_ICON} interactive={false} zIndexOffset={900} />
+        )}
 
         <MapDataBoundsController data={data} />
         <MapViewportController onViewportChange={onViewportChange} />
@@ -2040,8 +2091,8 @@ function WebGISDashboardPage() {
   const [positionUpdateTargetId, setPositionUpdateTargetId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null)
+  const [selectedMapPoint, setSelectedMapPoint] = useState<{ featureId: string; point: [number, number]; fromClick?: boolean } | null>(null)
   const [selectedCadAssetId, setSelectedCadAssetId] = useState<string | null>(null)
-  const [hoveredFeatureId, setHoveredFeatureId] = useState<string | null>(null)
   const [hoveredCadAssetId, setHoveredCadAssetId] = useState<string | null>(null)
   const [cadEditMode, setCadEditMode] = useState(false)
   const [cadImageLoaded, setCadImageLoaded] = useState(false)
@@ -2318,6 +2369,22 @@ function WebGISDashboardPage() {
       }))
   }, [cadAssets, cadVectorDisplayData, data, mapMode, searchQuery])
 
+  const handleSelectFeatureOnMap = (featureId: string, clickedPoint?: [number, number]) => {
+    if (!data) return
+    const envelope = getFeatureById(osmMapData ?? data, featureId) ?? getFeatureById(data, featureId)
+    if (!envelope) return
+    cacheFeature(envelope.feature)
+    openDetailPanel()
+    setSelectedFeatureId(featureId)
+    if (envelope.feature.properties.type !== 'incident') {
+      const clickedGeometryPoint = envelope.feature.geometry.type !== 'Point' ? clickedPoint : undefined
+      const point = clickedGeometryPoint ?? getFeatureCenter(envelope.feature)
+      setSelectedMapPoint({ featureId, point, fromClick: Boolean(clickedGeometryPoint) })
+    } else {
+      setSelectedMapPoint(null)
+    }
+  }
+
   const handleFocusFeature = (featureId: string) => {
     if (!data) {
       return
@@ -2331,6 +2398,12 @@ function WebGISDashboardPage() {
     cacheFeature(envelope.feature)
     openDetailPanel()
     setSelectedFeatureId(featureId)
+    if (envelope.feature.properties.type !== 'incident') {
+      const point = getFeatureCenter(envelope.feature)
+      setSelectedMapPoint({ featureId, point })
+    } else {
+      setSelectedMapPoint(null)
+    }
     setFlyToRequest({ feature: envelope.feature, zoom: 16 })
   }
 
@@ -2407,7 +2480,18 @@ function WebGISDashboardPage() {
     const clickedPosition = target?.kind === 'cadVector' && cadReportPosition?.featureId === target.feature.properties.id
       ? cadReportPosition.position
       : undefined
-    setIncidentAnchor(target ? (await import('./utils/incidentLocation')).buildIncidentAnchor(target, cadVectorData?.metadata ?? null, available, clickedPosition) : null)
+    const builtAnchor = target
+      ? (await import('./utils/incidentLocation')).buildIncidentAnchor(target, cadVectorData?.metadata ?? null, available, clickedPosition)
+      : null
+    if (
+      builtAnchor &&
+      target?.kind === 'asset' &&
+      selectedMapPoint?.fromClick &&
+      selectedMapPoint.featureId === target.feature.properties.id
+    ) {
+      builtAnchor.position = selectedMapPoint.point
+    }
+    setIncidentAnchor(builtAnchor)
     setShowCreateIncident(true)
   }
 
@@ -2854,9 +2938,13 @@ function WebGISDashboardPage() {
                 data={osmMapData ?? data}
                 visibleLayers={uiState.visibleLayers}
                 selectedFeatureId={selectedFeatureId}
-                hoveredFeatureId={hoveredFeatureId}
-                onHoverFeature={setHoveredFeatureId}
-                onSelectFeature={handleFocusFeature}
+                selectedPoint={
+                  !uiState.collapsedDetail && selectedMapPoint?.featureId === selectedFeatureId
+                    ? selectedMapPoint.point
+                    : null
+                }
+                onSelectFeature={handleSelectFeatureOnMap}
+                onZoomToFeature={handleFocusFeature}
                 flyToRequest={flyToRequest}
                 onFlyHandled={() => setFlyToRequest(null)}
                 mapVersion={0}

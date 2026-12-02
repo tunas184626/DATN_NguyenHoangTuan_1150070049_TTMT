@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import type { AssetFeature, CadVectorFeature, CadVectorMetadata, IncidentFeature } from '../../src/types/gis'
 import { buildIncidentAnchor, parseIncidentPosition } from '../../src/utils/incidentLocation'
+import { parseCoordinatesOrGoogleMapsUrl } from '../../src/utils/coordinates'
 import { cadBlueprintAssets } from '../../src/data/cadBlueprintAssets'
 import { loadLocalDrafts, saveLocalDraft } from '../../src/services/localDraftStore'
 import { loadApiAssetsForViewport } from '../../src/data/dataService'
@@ -30,6 +31,19 @@ function serverAsset(): AssetFeature {
 }
 
 describe('incident locations belong to the explicitly reported object', () => {
+  it('reads coordinates from pasted input and Google Maps links without resolving short links', () => {
+    for (const text of [
+      '10.8845, 106.4255',
+      '10.8845 106.4255',
+      'https://www.google.com/maps/@10.8845,106.4255,17z',
+      'https://www.google.com/maps/search/?api=1&query=10.8845%2C106.4255',
+      'https://www.google.com/maps/place/example/@10.88,106.42,16z/data=!3d10.8845!4d106.4255',
+    ]) expect(parseCoordinatesOrGoogleMapsUrl(text)).toEqual([10.8845, 106.4255])
+    for (const text of ['91, 106', '10,-181', 'https://maps.app.goo.gl/example', '%E0%A']) {
+      expect(parseCoordinatesOrGoogleMapsUrl(text)).toBeNull()
+    }
+  })
+
   it('undoes CAD normalization and matches the verified WGS84 coordinates with the correct axis order', () => {
     const anchor = buildIncidentAnchor({ kind: 'cadVector', feature: cad() }, metadata, [])
     expect(anchor.position?.[0]).toBeCloseTo(10.90031503, 7)

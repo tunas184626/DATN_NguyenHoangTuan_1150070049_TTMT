@@ -510,10 +510,13 @@ export function IncidentIntakeModal({
                 </div>
 
                 <IncidentLocationPicker
-                  className="min-h-[270px] flex-1"
+                  className="min-h-[250px] flex-1"
                   position={position}
                   assets={availableAssets}
                   onChange={([lat, lng]) => changePosition(lat.toFixed(6), lng.toFixed(6))}
+                  onSuggestAddress={(suggested) => {
+                    setAddress((current) => (current.trim().length === 0 ? suggested : current))
+                  }}
                 />
 
                 {/* Direct Coordinate Bar (always accessible without scrolling) */}
