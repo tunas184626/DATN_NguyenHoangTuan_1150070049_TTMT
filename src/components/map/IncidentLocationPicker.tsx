@@ -199,11 +199,11 @@ export function IncidentLocationPicker({ position, assets = EMPTY_NETWORK.featur
           maxNativeZoom={19}
           maxZoom={21}
         />
-        {showNetwork && networkCollection.features.length > 0 && (
-          <Pane name={NETWORK_PANE} style={{ zIndex: 390 }}>
+        <Pane name={NETWORK_PANE} style={{ zIndex: 390 }}>
+          {showNetwork && networkCollection.features.length > 0 && (
             <InfrastructureLayer collection={networkCollection} />
-          </Pane>
-        )}
+          )}
+        </Pane>
         {position && (
           <>
             <CircleMarker
