@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     })
     assert(updatedAsset.properties.version === 2, 'asset optimistic version')
 
-    const incident = await request<{ properties: { id: string; dueAt: string; assetIds: string[] } }>(baseUrl, '/incidents', {
+    const incident = await request<{ properties: { id: string; version: number; dueAt: string; assetIds: string[] } }>(baseUrl, '/incidents', {
       method: 'POST',
       body: JSON.stringify({
         assetId,
@@ -88,17 +88,17 @@ async function main(): Promise<void> {
     assert(Boolean(incident.properties.dueAt), 'incident SLA due date')
     assert(incident.properties.assetIds.includes(assetId), 'incident asset link')
 
-    const transitioned = await request<{ properties: { status: string; version: number } }>(baseUrl, `/incidents/${incidentId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: 'in_progress', version: 1, note: 'Integration check' }),
-    })
-    assert(transitioned.properties.status === 'in_progress', 'incident transition')
-
     const assigned = await request<{ properties: { assignedTo: string; version: number } }>(baseUrl, `/incidents/${incidentId}/assignment`, {
       method: 'PATCH',
-      body: JSON.stringify({ assigneeId, version: transitioned.properties.version, note: 'Integration assignment' }),
+      body: JSON.stringify({ assigneeId, version: incident.properties.version, note: 'Integration assignment' }),
     })
     assert(assigned.properties.assignedTo === 'Integration technician', 'incident assignment')
+
+    const transitioned = await request<{ properties: { status: string; version: number } }>(baseUrl, `/incidents/${incidentId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'in_progress', version: assigned.properties.version, note: 'Integration check' }),
+    })
+    assert(transitioned.properties.status === 'in_progress', 'incident transition')
 
     await request(baseUrl, `/incidents/${incidentId}/comments`, {
       method: 'POST',
