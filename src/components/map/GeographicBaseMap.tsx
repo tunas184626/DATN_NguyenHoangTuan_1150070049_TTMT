@@ -5,6 +5,45 @@ import { TileLayer, useMapEvents } from 'react-leaflet'
 
 type BaseMapStyle = 'streets' | 'satellite'
 
+const TILE_SOURCES = {
+  streets: {
+    id: 'osm',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  },
+  streetFallback: {
+    id: 'esri-streets',
+    url: 'https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Sources: <a href="https://www.esri.com/">Esri</a>, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS User Community',
+  },
+  satellite: {
+    id: 'satellite',
+    url: 'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  },
+} as const
+
+type TileBatch = { hasLoadedTile: boolean; hasError: boolean }
+
+function BasemapTiles({ source, onBatchFinished }: {
+  source: (typeof TILE_SOURCES)[keyof typeof TILE_SOURCES]
+  onBatchFinished: (batch: TileBatch) => void
+}) {
+  const batch = useRef<TileBatch>({ hasLoadedTile: false, hasError: false })
+
+  return <TileLayer
+    url={source.url}
+    attribution={source.attribution}
+    maxNativeZoom={19} maxZoom={21} updateWhenIdle keepBuffer={2}
+    eventHandlers={{
+      loading: () => { batch.current = { hasLoadedTile: false, hasError: false } },
+      tileload: () => { batch.current.hasLoadedTile = true },
+      tileerror: () => { batch.current.hasError = true },
+      load: () => onBatchFinished(batch.current),
+    }}
+  />
+}
+
 function initialStyle(): BaseMapStyle {
   try { return localStorage.getItem('webgis-basemap-v1') === 'satellite' ? 'satellite' : 'streets' }
   catch { return 'streets' }
@@ -12,7 +51,9 @@ function initialStyle(): BaseMapStyle {
 
 export function GeographicBaseMap({ focusEnabled, onOpenSettings }: { focusEnabled: boolean; onOpenSettings: () => void }) {
   const [style, setStyle] = useState<BaseMapStyle>(initialStyle)
+  const [streetFallback, setStreetFallback] = useState(false)
   const [tileError, setTileError] = useState(false)
+  const [tileRevision, setTileRevision] = useState(0)
   const controls = useRef<HTMLDivElement>(null)
   const [googleUrl, setGoogleUrl] = useState('https://www.google.com/maps/@10.8845,106.4255,13z')
   const map = useMapEvents({ moveend: () => {
@@ -27,22 +68,27 @@ export function GeographicBaseMap({ focusEnabled, onOpenSettings }: { focusEnabl
   }, [])
 
   const changeStyle = (value: BaseMapStyle) => {
+    if (value === style && !tileError && !streetFallback) return
     setStyle(value)
+    setStreetFallback(false)
     setTileError(false)
+    setTileRevision((revision) => revision + 1)
     try { localStorage.setItem('webgis-basemap-v1', value) } catch { /* The map works without storage. */ }
   }
 
+  const source = style === 'streets' && streetFallback ? TILE_SOURCES.streetFallback : TILE_SOURCES[style]
+
+  const handleTileBatch = ({ hasLoadedTile, hasError }: TileBatch) => {
+    if (source.id === 'osm' && hasError && !hasLoadedTile) {
+      setStreetFallback(true)
+      setTileError(false)
+      return
+    }
+    setTileError(hasError)
+  }
+
   return <>
-    <TileLayer key={style}
-      url={style === 'streets'
-        ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-        : 'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'}
-      attribution={style === 'streets'
-        ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        : 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, Maxar, Earthstar Geographics, and the GIS User Community'}
-      maxNativeZoom={19} maxZoom={21} updateWhenIdle keepBuffer={2}
-      eventHandlers={{ tileerror: () => setTileError(true) }}
-    />
+    <BasemapTiles key={`${source.id}-${tileRevision}`} source={source} onBatchFinished={handleTileBatch} />
     <div ref={controls} className="absolute right-3 top-3 z-[800] flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
       <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Bản đồ nền">
         {([['streets', 'Đường phố'], ['satellite', 'Vệ tinh']] as const).map(([key, label]) => (
