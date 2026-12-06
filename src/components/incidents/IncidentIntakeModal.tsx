@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CRS, LineUtil } from 'leaflet'
 import {
@@ -346,14 +346,14 @@ export function IncidentIntakeModal({
     return () => { active = false }
   }, [needsReferenceNetwork])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    dialogRef.current?.focus()
+    dialogRef.current?.focus({ preventScroll: true })
     return () => {
       document.body.style.overflow = previousOverflow
-      if (previousFocus?.isConnected) previousFocus.focus()
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
     }
   }, [])
 
@@ -594,7 +594,7 @@ export function IncidentIntakeModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1400] flex items-center justify-center bg-slate-950/55 p-2 backdrop-blur-[2px] sm:p-4"
+      className="incident-intake-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) requestClose()
       }}
@@ -631,7 +631,7 @@ export function IncidentIntakeModal({
             next?.focus()
           }
         }}
-        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-[1080px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl outline-none sm:max-h-[calc(100dvh-2rem)]"
+        className="incident-intake-panel"
       >
         {/* Header */}
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
@@ -679,7 +679,7 @@ export function IncidentIntakeModal({
         )}
 
         {/* Split Body */}
-        <div className="relative isolate min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="relative isolate min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
           <fieldset disabled={submitting} className="min-w-0">
             <div className="grid min-w-0 lg:grid-cols-[1.06fr_1fr] lg:divide-x lg:divide-slate-200">
               {/* Left Column: Map & Coordinates */}

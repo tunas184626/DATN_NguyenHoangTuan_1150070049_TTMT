@@ -2175,6 +2175,10 @@ function WebGISDashboardPage() {
   // All 1,846 project assets are already loaded in memory (bootstrap limit = 2500).
   // Skip redundant per-pan/zoom viewport refetches & full GeoJSON rebuilds unless the dataset is actually truncated.
   const needsViewportStreaming = dataSource?.mode === 'api' && assets.length >= 2400
+  const incidentFormAssets = useMemo(
+    () => dataSource?.mode === 'api' ? assets.filter(isServerFeature) : assets,
+    [assets, dataSource?.mode],
+  )
 
   const handleViewportChange = useCallback((
     bbox: [number, number, number, number],
@@ -2457,11 +2461,10 @@ function WebGISDashboardPage() {
   }
 
   const openIncidentForm = async (target?: IncidentReportTarget) => {
-    const existing = dataSource?.mode === 'api' ? assets.filter(isServerFeature) : assets
     // A management row can be selected before its cache update has rendered.
     const available = target?.kind === 'asset' && target.feature.properties.type !== 'incident'
-      ? [...existing.filter((asset) => asset.properties.id !== target.feature.properties.id), target.feature as AssetFeature]
-      : existing
+      ? [...incidentFormAssets.filter((asset) => asset.properties.id !== target.feature.properties.id), target.feature as AssetFeature]
+      : incidentFormAssets
     const clickedPosition = target?.kind === 'cadVector' && cadReportPosition?.featureId === target.feature.properties.id
       ? cadReportPosition.position
       : undefined
@@ -3170,13 +3173,21 @@ function WebGISDashboardPage() {
       )}
 
       {showCreateIncident && (
-        <Suspense fallback={<LoadingPanel label="Đang mở phiếu sự cố..." className="fixed inset-4 z-[1400]" />}><IncidentIntakeModal
-          online={dataSource?.mode === 'api'}
-          anchor={incidentAnchor}
-          availableAssets={dataSource?.mode === 'api' ? assets.filter(isServerFeature) : assets}
-          onClose={() => { setShowCreateIncident(false); setIncidentAnchor(null) }}
-          onSubmit={handleAddIncident}
-        /></Suspense>
+        <Suspense fallback={
+          <div className="incident-intake-overlay">
+            <div role="status" className="incident-intake-panel items-center justify-center text-sm font-medium text-slate-600">
+              Đang mở phiếu sự cố…
+            </div>
+          </div>
+        }>
+          <IncidentIntakeModal
+            online={dataSource?.mode === 'api'}
+            anchor={incidentAnchor}
+            availableAssets={incidentFormAssets}
+            onClose={() => { setShowCreateIncident(false); setIncidentAnchor(null) }}
+            onSubmit={handleAddIncident}
+          />
+        </Suspense>
       )}
 
       {showSettings && <WorkspaceSettings value={mapExperience} onClose={() => setShowSettings(false)} onChange={(value) => {

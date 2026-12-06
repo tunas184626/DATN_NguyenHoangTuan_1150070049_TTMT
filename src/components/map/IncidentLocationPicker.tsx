@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   circleMarker,
   divIcon,
@@ -183,12 +183,12 @@ function MapViewController({
       lastFocusSeq.current = focusRequest.seq
       const targetZoom = focusRequest.zoom ?? Math.max(map.getZoom(), 15)
       map.flyTo([latitude, longitude], targetZoom, { animate: true, duration: 0.55 })
-    } else {
+    } else if (!map.getCenter().equals([latitude, longitude])) {
       map.panTo([latitude, longitude], { animate: false })
     }
   }, [latitude, longitude, focusRequest.seq, focusRequest.zoom, focusRevision, map])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!assetsBounds) return
     if (fitNetworkTrigger !== lastFitTrigger.current) {
       lastFitTrigger.current = fitNetworkTrigger
@@ -413,7 +413,7 @@ export function IncidentLocationPicker({
 
       {/* Interactive Map Canvas */}
       <div
-        className={`relative overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-inner cursor-crosshair ${className}`}
+        className={`relative shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-inner cursor-crosshair ${className}`}
         aria-label="Bản đồ chọn vị trí sự cố"
       >
         <MapContainer
@@ -421,6 +421,8 @@ export function IncidentLocationPicker({
           zoom={position ? 15 : 13}
           className="h-full w-full"
           zoomControl={false}
+          fadeAnimation={false}
+          zoomAnimation={false}
           scrollWheelZoom
           preferCanvas
         >
@@ -443,6 +445,12 @@ export function IncidentLocationPicker({
           {deviceLocation && <DeviceLocationLayer fix={deviceLocation} showCenter={false} />}
           <MapResizeController />
         </MapContainer>
+
+        {tileError && (
+          <p role="status" className="pointer-events-none absolute inset-x-2.5 bottom-12 z-[600] w-fit rounded-md border border-amber-200 bg-white px-2 py-1 text-[11px] text-amber-800">
+            Nền bản đồ chưa tải đủ.
+          </p>
+        )}
 
         {/* Top floating bar */}
         <div
@@ -532,7 +540,6 @@ export function IncidentLocationPicker({
           </div>
         </div>
       </div>
-      {tileError && <p role="status" className="text-[11px] text-amber-700">Nền bản đồ chưa tải đủ.</p>}
       {(locationError || deviceLocation) && (
         <div
           role="status"

@@ -58,6 +58,14 @@ body {
   font-size: 11px;
 }
 
+.incident-intake-overlay {
+  @apply fixed inset-0 z-[1400] flex items-center justify-center bg-slate-950/55 p-2 sm:p-4;
+}
+
+.incident-intake-panel {
+  @apply flex h-full max-h-[42rem] w-full max-w-[1080px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl outline-none;
+}
+
 .cad-visual-shell {
   background: #fff;
 }
