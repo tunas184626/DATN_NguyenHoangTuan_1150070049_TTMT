@@ -2270,11 +2270,10 @@ function WebGISDashboardPage() {
   const cachedSearchItems = useMemo(() => (data ? buildSearchItems(data) : []), [data])
 
   const searchResults = useMemo<TopbarSearchResult[]>(() => {
-    if (!searchQuery.trim()) {
+    const normalizedSearch = normalizeSearchText(searchQuery)
+    if (!normalizedSearch) {
       return []
     }
-
-    const lowerSearch = normalizeSearchText(searchQuery)
 
     if (mapMode === 'cadVector') {
       return (cadVectorDisplayData?.entities?.features ?? [])
@@ -2303,7 +2302,7 @@ function WebGISDashboardPage() {
 
           return {
             feature,
-            matched: keywords.some((keyword) => keyword.includes(lowerSearch)),
+            matched: keywords.some((keyword) => keyword.includes(normalizedSearch)),
             priority: cadVectorTypePriority(feature.properties.type, text),
           }
         })
@@ -2325,9 +2324,9 @@ function WebGISDashboardPage() {
           asset.cadLayer,
           asset.source,
           mapFeatureTypeLabel(asset.type),
-        ].map((value) => value.toLowerCase())
+        ].map(normalizeSearchText)
 
-        return keywords.some((keyword) => keyword.includes(lowerSearch))
+        return keywords.some((keyword) => keyword.includes(normalizedSearch))
       })
         .slice(0, 8)
         .map((asset) => ({
@@ -2346,7 +2345,7 @@ function WebGISDashboardPage() {
     }
 
     return cachedSearchItems
-      .filter((item) => item.keywords.some((keyword) => keyword.includes(lowerSearch)))
+      .filter((item) => item.keywords.some((keyword) => keyword.includes(normalizedSearch)))
       .slice(0, 8)
       .map((item) => ({
         id: item.id,

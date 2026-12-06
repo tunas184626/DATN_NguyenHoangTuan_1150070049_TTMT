@@ -45,6 +45,7 @@ export function normalizeSearchText(value: unknown): string {
   return safeDisplayText(value)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
     .replace(/\uFFFD/g, '')
     .replace(/[^\w\s$.-]/g, ' ')
     .toLowerCase()

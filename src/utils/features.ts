@@ -1,5 +1,6 @@
 import type { AnyMapFeature, LayerDataState, LayerKey, SearchItem } from '../types/gis'
 import { layerKeyToLabel, mapFeatureTypeLabel } from './asset'
+import { normalizeSearchText } from './textUtils'
 
 export interface FeatureEnvelope {
   id: string
@@ -45,21 +46,18 @@ export function getFeatureById(
 
 export function buildSearchItems(data: LayerDataState): SearchItem[] {
   return flattenLayerData(data).map(({ feature, layerKey }) => {
-    const lowerName = feature.properties.name.toLowerCase()
+    const { properties } = feature
     const keywords = [
-      lowerName,
-      feature.properties.id.toLowerCase(),
-      layerKeyToLabel(layerKey).toLowerCase(),
-      mapFeatureTypeLabel(feature.properties.type).toLowerCase(),
-    ]
-
-    if (feature.properties.type === 'incident') {
-      keywords.push(feature.properties.incidentCode.toLowerCase())
-    }
+      properties.name,
+      properties.id,
+      layerKeyToLabel(layerKey),
+      mapFeatureTypeLabel(properties.type),
+      properties.type === 'incident' ? properties.incidentCode : properties.assetCode,
+    ].map(normalizeSearchText).filter(Boolean)
 
     return {
-      id: feature.properties.id,
-      label: feature.properties.name,
+      id: properties.id,
+      label: properties.name,
       keywords,
       layerKey,
     }
