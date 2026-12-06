@@ -6,7 +6,13 @@ Báo cáo tiến độ đến **25/10/2026**: [Word/PDF, nội dung báo cáo tu
 
 ## Chạy local sau khi kéo code
 
-Chạy ở thư mục gốc với Node.js 22.12 trở lên, Git LFS và Docker đã cài:
+Trên Windows, bấm đúp `chay-webgis.cmd` hoặc chạy trong thư mục dự án:
+
+```powershell
+.\chay-webgis.cmd
+```
+
+File này cập nhật mã nguồn từ GitHub bằng `git pull --ff-only`, rồi chạy WebGIS. Máy cần cài Node.js 22.12 trở lên, Git LFS và Docker. Để chạy với mã nguồn đã có trên máy:
 
 ```powershell
 npm.cmd run dev
