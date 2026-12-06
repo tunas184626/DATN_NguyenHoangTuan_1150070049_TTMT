@@ -10,7 +10,6 @@ import {
 } from 'leaflet'
 import { Crosshair, Layers, LocateFixed, Maximize2, Navigation, Search, X } from 'lucide-react'
 import { GeoJSON, MapContainer, Marker, Pane, useMap, useMapEvents } from 'react-leaflet'
-import { loadOperationalCadLayers } from '../../data/dataService'
 import type { AssetCollection, AssetFeature } from '../../types/gis'
 import { formatAssetType } from '../../utils/asset'
 import { parseCoordinatesOrGoogleMapsUrl } from '../../utils/coordinates'
@@ -24,7 +23,8 @@ import { MapResizeController } from './MapResizeController'
 interface Props {
   className?: string
   position: [number, number] | null
-  assets?: AssetFeature[]
+  networkCollection: AssetCollection
+  networkReady: boolean
   deviceLocation: DeviceLocation | null
   locating: boolean
   locationError: string
@@ -205,7 +205,8 @@ function MapViewController({
 
 export function IncidentLocationPicker({
   position,
-  assets = EMPTY_NETWORK.features,
+  networkCollection,
+  networkReady,
   deviceLocation,
   locating,
   locationError,
@@ -218,39 +219,14 @@ export function IncidentLocationPicker({
   const [mapStyle, setMapStyle] = useState<BasemapStyle>('streets')
   const [tileError, setTileError] = useState(false)
   const [tileRevision, setTileRevision] = useState(0)
-  const [showNetwork, setShowNetwork] = useState(true)
-  const [referenceFeatures, setReferenceFeatures] = useState<AssetFeature[] | null>(null)
+  const [hiddenNetworkRevision, setHiddenNetworkRevision] = useState<number | null>(null)
+  const showNetwork = hiddenNetworkRevision !== focusRevision
   const [focusRequest, setFocusRequest] = useState<{ seq: number; zoom?: number }>({ seq: 0 })
   const [fitNetworkTrigger, setFitNetworkTrigger] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
   const topControlsRef = useRef<HTMLDivElement>(null)
   const bottomControlsRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (assets.length >= 100) return
-    let active = true
-    void loadOperationalCadLayers().then(
-      (layers) => {
-        if (active) setReferenceFeatures(Object.values(layers).flatMap((layer) => layer.features))
-      },
-      () => {
-        if (active) setReferenceFeatures([])
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [assets.length])
-
-  const networkCollection = useMemo<AssetCollection>(() => {
-    const currentCodes = new Set(assets.map(({ properties }) => properties.assetCode || properties.id))
-    const reference = referenceFeatures?.filter(({ properties }) => !currentCodes.has(properties.id)) ?? []
-    return {
-      type: 'FeatureCollection',
-      features: [...reference, ...assets].filter((asset) => asset.geometry && asset.properties.type !== 'label'),
-    }
-  }, [assets, referenceFeatures])
 
   const assetsBounds = useMemo(() => computeAssetsBounds(networkCollection.features), [networkCollection])
 
@@ -461,7 +437,7 @@ export function IncidentLocationPicker({
             focusRequest={focusRequest}
             focusRevision={focusRevision}
             assetsBounds={assetsBounds}
-            initialFitReady={showNetwork && (assets.length >= 100 || referenceFeatures !== null)}
+            initialFitReady={showNetwork && networkReady}
             fitNetworkTrigger={fitNetworkTrigger}
           />
           {deviceLocation && <DeviceLocationLayer fix={deviceLocation} showCenter={false} />}
@@ -476,7 +452,7 @@ export function IncidentLocationPicker({
           <div className="pointer-events-auto flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setShowNetwork((prev) => !prev)}
+              onClick={() => setHiddenNetworkRevision(showNetwork ? focusRevision : null)}
               aria-pressed={showNetwork}
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-sm transition ${
                 showNetwork

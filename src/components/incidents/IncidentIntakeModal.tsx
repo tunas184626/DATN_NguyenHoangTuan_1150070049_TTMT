@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { CRS, LineUtil } from 'leaflet'
 import {
   AlertCircle,
   Check,
@@ -18,9 +19,11 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { loadOperationalCadLayers } from '../../data/dataService'
 import { useDeviceLocation } from '../../hooks/useDeviceLocation'
 import { ApiRequestError, apiRequest } from '../../services/apiClient'
 import type {
+  AssetCollection,
   AssetFeature,
   IncidentAnchor,
   IncidentIntake,
@@ -148,48 +151,42 @@ const DESCRIPTION_SUGGESTIONS: Record<IncidentType, { label: string; text: strin
 const FIELD_TEMPLATES: {
   type: IncidentType
   severity: IncidentSeverity
-  position: [number, number]
-  address: string
+  nearbyPosition: [number, number]
   description: string
   impact: IncidentIntake['serviceImpact']
 }[] = [
   {
     type: 'leak',
     severity: 'medium',
-    position: [10.88465, 106.42552],
-    address: 'Đầu tuyến nhánh cấp nước Đức Hòa, cạnh cụm tủ van',
+    nearbyPosition: [10.88465, 106.42552],
     description: 'Nước rỉ liên tục qua khe mặt đường, tạo vũng nhỏ gần cụm tủ van phân phối.',
     impact: 'none',
   },
   {
     type: 'pressure_loss',
     severity: 'medium',
-    position: [10.90716, 106.41068],
-    address: 'Cuối nhánh cấp nước khu dân cư phía Bắc Hòa Khánh Tây',
+    nearbyPosition: [10.90716, 106.41068],
     description: 'Các hộ cuối tuyến phản ánh áp lực nước giảm trong khung giờ cao điểm sáng.',
     impact: 'reduced',
   },
   {
     type: 'pipe_burst',
     severity: 'high',
-    position: [10.85642, 106.44218],
-    address: 'Nút giao gần van phân khu phía Nam tuyến ống chính',
+    nearbyPosition: [10.85642, 106.44218],
     description: 'Nước trào mạnh lên mặt đường nghi vỡ ống phân phối, cần đóng van cô lập.',
     impact: 'interrupted',
   },
   {
     type: 'turbid_water',
     severity: 'medium',
-    position: [10.94067, 106.44859],
-    address: 'Điểm kiểm tra chất lượng nước cuối nhánh phía Đông',
+    nearbyPosition: [10.94067, 106.44859],
     description: 'Mẫu nước kiểm tra có độ đục nhẹ sau khi khôi phục áp lực trên tuyến.',
     impact: 'unknown',
   },
   {
     type: 'need_inspection',
     severity: 'low',
-    position: [10.86719, 106.39631],
-    address: 'Hầm van kỹ thuật ven trục đường nội bộ phía Tây',
+    nearbyPosition: [10.86719, 106.39631],
     description: 'Nắp hầm van bị lệch sau thi công mặt đường, đề nghị kiểm tra và gia cố lại.',
     impact: 'none',
   },
@@ -199,6 +196,33 @@ function pickNextTemplateIndex(previous: number): number {
   const count = FIELD_TEMPLATES.length - (previous < 0 ? 0 : 1)
   const draw = Math.floor(Math.random() * count)
   return previous >= 0 && draw >= previous ? draw + 1 : draw
+}
+
+function findNearestPipeline([lat, lng]: [number, number], assets: AssetFeature[]) {
+  // Use the picker's projection so the point lies on the rendered CAD segment.
+  const projection = CRS.EPSG3857
+  const target = projection.project({ lat, lng })
+  let closest: { asset: AssetFeature; point: ReturnType<typeof projection.project>; distance: number } | null = null
+
+  for (const asset of assets) {
+    if (asset.properties.type !== 'pipeline') continue
+    const geometry = asset.geometry
+    const lines = geometry.type === 'LineString' ? [geometry.coordinates]
+      : geometry.type === 'MultiLineString' ? geometry.coordinates : []
+
+    for (const line of lines) {
+      const points = line.map(([lng, lat]) => projection.project({ lat, lng }))
+      for (let index = 1; index < points.length; index++) {
+        const point = LineUtil.closestPointOnSegment(target, points[index - 1]!, points[index]!)
+        const distance = point.distanceTo(target)
+        if (Number.isFinite(distance) && (!closest || distance < closest.distance)) {
+          closest = { asset, point, distance }
+        }
+      }
+    }
+  }
+
+  return closest && { asset: closest.asset, position: projection.unproject(closest.point) }
 }
 
 function PhotoPreview({ file, onRemove }: { file: File; onRemove: () => void }) {
@@ -254,6 +278,7 @@ export function IncidentIntakeModal({
   const [assetIds, setAssetIds] = useState<string[]>(
     anchor?.assetId && (!online || UUID.test(anchor.assetId)) ? [anchor.assetId] : [],
   )
+  const [referenceFeatures, setReferenceFeatures] = useState<AssetFeature[] | null>(null)
   const [templateRevision, setTemplateRevision] = useState(0)
   const [error, setError] = useState('')
   const [attempted, setAttempted] = useState(false)
@@ -281,6 +306,19 @@ export function IncidentIntakeModal({
   const descriptionProblem = description.trim().length < 10 || description.trim().length > 5000
   const partialCoordsInvalid = Boolean((latitude.trim() || longitude.trim()) && !position)
 
+  const needsReferenceNetwork = availableAssets.length < 100 || !availableAssets.some(({ properties, geometry }) =>
+    properties.type === 'pipeline' && (geometry?.type === 'LineString' || geometry?.type === 'MultiLineString'),
+  )
+  const networkReady = !needsReferenceNetwork || referenceFeatures !== null
+  const networkCollection = useMemo<AssetCollection>(() => {
+    const currentCodes = new Set(availableAssets.map(({ properties }) => properties.assetCode || properties.id))
+    const reference = referenceFeatures?.filter(({ properties }) => !currentCodes.has(properties.id)) ?? []
+    return {
+      type: 'FeatureCollection',
+      features: [...reference, ...availableAssets].filter((asset) => asset.geometry && asset.properties.type !== 'label'),
+    }
+  }, [availableAssets, referenceFeatures])
+
   const assetOptions = useMemo(
     () =>
       availableAssets
@@ -292,6 +330,20 @@ export function IncidentIntakeModal({
         )),
     [availableAssets, assetIds, online],
   )
+
+  useEffect(() => {
+    if (!needsReferenceNetwork) return
+    let active = true
+    void loadOperationalCadLayers().then(
+      (layers) => {
+        if (active) setReferenceFeatures(Object.values(layers).flatMap((layer) => layer.features))
+      },
+      () => {
+        if (active) setReferenceFeatures([])
+      },
+    )
+    return () => { active = false }
+  }, [needsReferenceNetwork])
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -416,19 +468,26 @@ export function IncidentIntakeModal({
   const fillFieldTemplate = () => {
     if (submissionActive.current) return
     const index = pickNextTemplateIndex(previousTemplateIndex.current)
-    previousTemplateIndex.current = index
     const item = FIELD_TEMPLATES[index]!
+    const pipeline = findNearestPipeline(item.nearbyPosition, networkCollection.features)
+    if (!pipeline) {
+      setError('Chưa có tuyến ống CAD để đặt ghim mẫu. Bạn có thể chọn vị trí trên bản đồ.')
+      return
+    }
+
+    previousTemplateIndex.current = index
+    const { assetCode, id, address: pipelineAddress } = pipeline.asset.properties
     cancelLocation()
     clearAddressLookup()
-    setLatitude(item.position[0].toFixed(6))
-    setLongitude(item.position[1].toFixed(6))
+    setLatitude(pipeline.position.lat.toFixed(8))
+    setLongitude(pipeline.position.lng.toFixed(8))
     setDeviceLocation(null)
     setLocationEdited(true)
     setAddressMode('template')
     setAddressFromMap(false)
     setIncidentType(item.type)
     setSeverity(item.severity)
-    setAddress(item.address)
+    setAddress(pipelineAddress?.trim() || `Tuyến ống ${assetCode || id}`)
     setDescription(item.description)
     setDetectedAt(toLocalDateTimeInput())
     setDetectionChannel('field_report')
@@ -589,8 +648,8 @@ export function IncidentIntakeModal({
             <button
               type="button"
               onClick={fillFieldTemplate}
-              disabled={submitting}
-              title="Điền nhanh một tình huống mẫu"
+              disabled={submitting || !networkReady}
+              title={networkReady ? 'Điền nhanh một tình huống mẫu' : 'Đang tải tuyến ống CAD'}
               className="ghost-btn !h-8 !gap-1.5 !border-slate-200 !bg-slate-50/70 !px-2.5 !text-xs !font-semibold !text-slate-700 hover:!border-water-300 hover:!bg-water-50 hover:!text-water-900 disabled:opacity-50"
             >
               <ClipboardList className="size-3.5 text-water-700" aria-hidden="true" />
@@ -717,7 +776,8 @@ export function IncidentIntakeModal({
                 <IncidentLocationPicker
                   className="h-[240px] sm:h-[340px] lg:h-[380px]"
                   position={position}
-                  assets={availableAssets}
+                  networkCollection={networkCollection}
+                  networkReady={networkReady}
                   deviceLocation={deviceLocation}
                   locating={locating}
                   locationError={locationError}
