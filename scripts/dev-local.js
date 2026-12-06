@@ -1,15 +1,16 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { createConnection } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { parseEnv } from 'node:util'
+import { parseEnv, promisify } from 'node:util'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const backend = fileURLToPath(new URL('../backend/', import.meta.url))
 const vite = 'node_modules/vite/bin/vite.js'
 const npm = process.env.npm_execpath
+const execFileAsync = promisify(execFile)
 
 function start(command, args, cwd = root, env = process.env) {
   const child = spawn(command, args, { cwd, env, stdio: 'inherit', windowsHide: true })
@@ -54,22 +55,47 @@ function checkPort(port) {
   })
 }
 
-async function startPostgis() {
-  if (process.platform === 'win32') {
-    const probe = spawn('docker', ['info', '--format', '{{.ServerVersion}}'], { cwd: root, stdio: 'ignore', windowsHide: true })
-    const ready = await new Promise((resolve) => {
-      probe.once('error', () => resolve(false))
-      probe.once('exit', (code) => resolve(code === 0))
+async function dockerEngineReady() {
+  try {
+    const { stdout } = await execFileAsync('docker', ['version', '--format', '{{.Server.Version}}'], {
+      cwd: root, timeout: 4_000, windowsHide: true,
     })
-    if (!ready) {
-      console.log('Đang mở Docker Desktop…')
-      try {
-        await run('docker', ['desktop', 'start', '--timeout', '45'])
-      } catch (error) {
-        throw new Error('Docker chưa sẵn sàng. Mở Docker Desktop, chờ Engine chạy rồi thử lại.', { cause: error })
-      }
-    }
+    return Boolean(stdout.trim())
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Chưa tìm thấy lệnh docker. Kiểm tra Docker Desktop đã cài và mở lại terminal.')
+    return false
   }
+}
+
+async function startDockerDesktop() {
+  if (await dockerEngineReady()) return
+
+  console.log('Đang mở Docker Desktop và chờ Docker Engine, tối đa 3 phút…')
+  try {
+    await execFileAsync('docker', ['desktop', 'start', '--detach'], { cwd: root, timeout: 10_000, windowsHide: true })
+  } catch {
+    // An in-progress or timed-out launcher can leave Docker starting in the background.
+    console.log('Đang kiểm tra Docker Engine. Nếu Docker Desktop hiện yêu cầu khởi tạo, hãy hoàn tất trong cửa sổ Docker.')
+  }
+
+  const deadline = Date.now() + 180_000
+  let nextNotice = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    if (await dockerEngineReady()) {
+      console.log('Docker Engine đã sẵn sàng. Đang khởi động PostGIS…')
+      return
+    }
+    if (Date.now() >= nextNotice) {
+      console.log('Docker Engine vẫn đang khởi động…')
+      nextNotice = Date.now() + 15_000
+    }
+    await delay(2_000)
+  }
+  throw new Error('Docker Engine chưa sẵn sàng sau 3 phút. Kiểm tra trạng thái hoặc lỗi khởi động trong Docker Desktop rồi chạy lại npm run dev.')
+}
+
+async function startPostgis() {
+  if (process.platform === 'win32') await startDockerDesktop()
   try {
     await run('docker', ['compose', 'up', '-d', '--wait', 'postgres'])
   } catch (error) {

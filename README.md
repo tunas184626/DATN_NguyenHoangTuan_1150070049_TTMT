@@ -12,7 +12,7 @@ Chạy ở thư mục gốc với Node.js 22.12 trở lên, Git LFS và Docker �
 npm.cmd run dev
 ```
 
-Lệnh cài dependency nếu thiếu, khởi động PostGIS, chạy migration, nạp dữ liệu và cấp quyền cho tài khoản quản trị đã cấu hình. Trên Windows, lệnh thử mở Docker Desktop nếu Engine chưa chạy. Trang đăng nhập mở sau khi API và PostGIS đã sẵn sàng. Nếu đã bật frontend hoặc backend từ lần chạy trước, dừng các tiến trình cũ bằng `Ctrl+C` trước khi chạy. `npm.cmd run dev:local` cũng chạy quy trình này.
+Lệnh cài dependency nếu thiếu, khởi động PostGIS, chạy migration, nạp dữ liệu và cấp quyền cho tài khoản quản trị đã cấu hình. Trên Windows, lệnh mở Docker Desktop và chờ Docker Engine tối đa 3 phút nếu Engine chưa chạy. Trang đăng nhập mở sau khi API và PostGIS đã sẵn sàng. Nếu đã bật frontend hoặc backend từ lần chạy trước, dừng các tiến trình cũ bằng `Ctrl+C` trước khi chạy. `npm.cmd run dev:local` cũng chạy quy trình này.
 
 ## Chạy riêng frontend
 
