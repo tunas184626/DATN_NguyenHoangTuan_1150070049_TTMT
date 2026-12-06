@@ -98,15 +98,55 @@ function countBy(keys: string[]): Array<{ key: string; value: number }> {
 }
 
 export function buildLocalReportIncidents(data: LayerDataState, filters: ReportFilters): ReportIncidentRow[] {
-  return flattenIncidents(data).filter((feature) => isInPeriod(feature.properties.reportedAt ?? feature.properties.reportedDate, filters)
-    && isInRegion(feature.properties.address, filters.region)).map(({ properties: p }) => ({
-    id: p.id, code: p.incidentCode, name: p.name, incidentType: p.incidentType, severity: p.severity,
-    status: p.status, address: p.address, assignedTo: p.assignedTo || p.assignedUserId || null,
-    reportedAt: p.reportedAt ?? p.reportedDate, dueAt: p.dueAt ?? null,
-    // lastUpdated also changes for comments/assignments, so it cannot stand in for resolution time.
-    resolvedAt: p.resolvedAt ?? null,
-    serviceImpact: p.intake?.serviceImpact ?? 'unknown',
-  })).sort((a, b) => new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime() || a.id.localeCompare(b.id))
+  const assetNameMap = new Map(
+    flattenAssets(data).map((asset) => [asset.properties.id, asset.properties.name] as const),
+  )
+  return flattenIncidents(data)
+    .filter(
+      (feature) =>
+        isInPeriod(feature.properties.reportedAt ?? feature.properties.reportedDate, filters) &&
+        isInRegion(feature.properties.address, filters.region),
+    )
+    .map(({ geometry, properties: p }) => {
+      const coords = geometry?.type === 'Point' ? geometry.coordinates : null
+      const lng = typeof coords?.[0] === 'number' && Number.isFinite(coords[0]) ? coords[0] : null
+      const lat = typeof coords?.[1] === 'number' && Number.isFinite(coords[1]) ? coords[1] : null
+      const linkedIds = p.assetIds ?? (p.assetId ? [p.assetId] : [])
+      const linkedNames = linkedIds
+        .map((id) => assetNameMap.get(id) ?? id)
+        .filter(Boolean)
+        .join('; ')
+      const latestNote = p.notes?.length ? p.notes[p.notes.length - 1] ?? null : null
+
+      return {
+        id: p.id,
+        code: p.incidentCode,
+        name: p.name,
+        incidentType: p.incidentType,
+        severity: p.severity,
+        status: p.status,
+        description: p.description ?? '',
+        address: p.address,
+        assignedTo: p.assignedTo || p.assignedUserId || null,
+        reportedAt: p.reportedAt ?? p.reportedDate,
+        dueAt: p.dueAt ?? null,
+        // lastUpdated also changes for comments/assignments, so it cannot stand in for resolution time.
+        resolvedAt: p.resolvedAt ?? null,
+        serviceImpact: p.intake?.serviceImpact ?? 'unknown',
+        escalationLevel: p.escalationLevel ?? 0,
+        latitude: lat,
+        longitude: lng,
+        detectionChannel: p.intake?.detectionChannel ?? null,
+        initialResponse: p.intake?.initialResponse || null,
+        resolutionNote: p.status === 'resolved' ? latestNote : null,
+        linkedAssets: linkedNames || null,
+      }
+    })
+    .sort(
+      (a, b) =>
+        new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime() ||
+        a.id.localeCompare(b.id),
+    )
 }
 
 export function buildReportBusiness(rows: ReportIncidentRow[], now = Date.now()): ReportBusinessMetrics {
@@ -151,6 +191,74 @@ export function buildReportRecommendations(report: ReportSummaryData): string[] 
   return actions
 }
 
+export const REPORT_CHANNEL_LABELS: Record<string, string> = {
+  site_inspection: 'Kiểm tra hiện trường',
+  phone: 'Tiếp nhận điện thoại',
+  field_report: 'Nhân viên báo cáo',
+}
+
+export type IncidentSlaTone = 'good' | 'warn' | 'bad' | 'neutral'
+
+export function evaluateIncidentSla(
+  row: ReportIncidentRow,
+  now = Date.now(),
+): { label: string; tone: IncidentSlaTone; durationHours: number | null } {
+  const ts = (value: string | null | undefined) => (value ? new Date(value).getTime() : NaN)
+  const hasFullTime = (value: string | null | undefined) =>
+    Boolean(value?.includes('T')) && Number.isFinite(ts(value))
+
+  const reportedMs = ts(row.reportedAt)
+  const dueMs = ts(row.dueAt)
+  const resolvedMs = ts(row.resolvedAt)
+
+  const durationHours =
+    row.status === 'resolved' &&
+    hasFullTime(row.reportedAt) &&
+    hasFullTime(row.resolvedAt) &&
+    resolvedMs >= reportedMs
+      ? Number(((resolvedMs - reportedMs) / 3_600_000).toFixed(2))
+      : null
+
+  if (row.status === 'resolved') {
+    if (durationHours === null || !hasFullTime(row.dueAt)) {
+      return { label: 'Thiếu mốc giờ', tone: 'neutral', durationHours }
+    }
+    if (resolvedMs <= dueMs) {
+      return { label: 'Đúng hạn SLA', tone: 'good', durationHours }
+    }
+    const lateHours = ((resolvedMs - dueMs) / 3_600_000).toFixed(1)
+    return { label: `Trễ hạn (+${lateHours}h)`, tone: 'warn', durationHours }
+  }
+
+  if (!Number.isFinite(dueMs)) {
+    return { label: 'Chưa gắn SLA', tone: 'neutral', durationHours: null }
+  }
+  if (dueMs < now) {
+    const overdueHours = Math.max(0.1, (now - dueMs) / 3_600_000).toFixed(1)
+    return { label: `Quá hạn (${overdueHours}h)`, tone: 'bad', durationHours: null }
+  }
+  return { label: 'Trong hạn', tone: 'good', durationHours: null }
+}
+
+export function formatReportVnTime(value: string | null | undefined): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-')
+    return `${d}/${m}/${y}`
+  }
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
 // Protect spreadsheet users from formula injection and keep Vietnamese readable in Excel.
 export function reportCsvCell(value: string): string {
   let index = 0
@@ -160,14 +268,85 @@ export function reportCsvCell(value: string): string {
 }
 
 export function buildIncidentReportCsv(rows: ReportIncidentRow[]): string {
-  const header = ['Mã sự cố', 'Tên', 'Loại', 'Mức độ', 'Trạng thái', 'Địa chỉ', 'Phụ trách', 'Ghi nhận (UTC)', 'Hạn xử lý (UTC)', 'Hoàn tất (UTC)', 'Ảnh hưởng cấp nước']
+  const header = [
+    'STT',
+    'Mã sự cố',
+    'Tên sự cố',
+    'Loại',
+    'Mức độ',
+    'Trạng thái',
+    'Đánh giá SLA',
+    'Thời gian xử lý (giờ)',
+    'Cấp cảnh báo',
+    'Ảnh hưởng cấp nước',
+    'Kênh tiếp nhận',
+    'Phụ trách',
+    'Địa chỉ',
+    'Mô tả hiện trạng',
+    'Xử lý ban đầu',
+    'Kết quả khắc phục',
+    'Tài sản liên quan',
+    'Ghi nhận (VN UTC+7)',
+    'Hạn xử lý (VN UTC+7)',
+    'Hoàn tất (VN UTC+7)',
+    'Tọa độ WGS84',
+    'Link Google Maps',
+    'Ghi nhận (UTC)',
+  ]
   const label = (value: string) => REPORT_INCIDENT_LABELS[value] ?? value
   const utc = (value: string | null) => {
     if (!value) return ''
     const date = new Date(value)
     return value.includes('T') && !Number.isNaN(date.getTime()) ? date.toISOString() : value
   }
-  return '\uFEFF' + [header, ...rows.map((row) => [row.code, row.name, label(row.incidentType), label(row.severity), label(row.status), row.address,
-    row.assignedTo ?? '', utc(row.reportedAt), utc(row.dueAt), utc(row.resolvedAt), label(row.serviceImpact)])]
-    .map((cells) => cells.map(reportCsvCell).join(',')).join('\r\n')
+  const now = Date.now()
+
+  return (
+    '\uFEFF' +
+    [
+      header,
+      ...rows.map((row, idx) => {
+        const sla = evaluateIncidentSla(row, now)
+        const hasCoords =
+          typeof row.latitude === 'number' &&
+          typeof row.longitude === 'number' &&
+          Number.isFinite(row.latitude) &&
+          Number.isFinite(row.longitude)
+        const coordsText = hasCoords
+          ? `${row.latitude!.toFixed(6)}, ${row.longitude!.toFixed(6)}`
+          : ''
+        const mapsUrl = hasCoords
+          ? `https://www.google.com/maps?q=${row.latitude},${row.longitude}`
+          : ''
+
+        return [
+          String(idx + 1),
+          row.code,
+          row.name,
+          label(row.incidentType),
+          label(row.severity),
+          label(row.status),
+          sla.label,
+          sla.durationHours !== null ? String(sla.durationHours) : '',
+          `Cấp ${row.escalationLevel ?? 0}`,
+          label(row.serviceImpact),
+          row.detectionChannel ? (REPORT_CHANNEL_LABELS[row.detectionChannel] ?? row.detectionChannel) : '',
+          row.assignedTo ?? '',
+          row.address,
+          row.description ?? '',
+          row.initialResponse ?? '',
+          row.resolutionNote ?? '',
+          row.linkedAssets ?? '',
+          formatReportVnTime(row.reportedAt),
+          formatReportVnTime(row.dueAt),
+          formatReportVnTime(row.resolvedAt),
+          coordsText,
+          mapsUrl,
+          utc(row.reportedAt),
+        ]
+      }),
+    ]
+      .map((cells) => cells.map(reportCsvCell).join(','))
+      .join('\r\n')
+  )
 }

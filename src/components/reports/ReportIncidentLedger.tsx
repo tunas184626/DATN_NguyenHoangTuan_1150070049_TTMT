@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Download,
+  ExternalLink,
   FileSpreadsheet,
   Inbox,
-  RefreshCw,
 } from 'lucide-react'
 import type { LayerDataState } from '../../types/gis'
 import type { ReportFilters, ReportIncidentPage } from '../../types/reports'
-import { loadAllReportIncidents, loadReportIncidents } from '../../services/reportService'
-import { buildIncidentReportCsv, buildLocalReportIncidents, REPORT_INCIDENT_LABELS } from '../../utils/reports'
+import { loadReportIncidents } from '../../services/reportService'
+import {
+  buildLocalReportIncidents,
+  evaluateIncidentSla,
+  REPORT_CHANNEL_LABELS,
+  REPORT_INCIDENT_LABELS,
+} from '../../utils/reports'
 
 interface Props {
   data: LayerDataState
@@ -33,6 +36,13 @@ const STATUS_STYLE: Record<string, string> = {
   resolved: 'border-emerald-200/90 bg-emerald-50 text-emerald-700',
   in_progress: 'border-sky-200/90 bg-sky-50 text-sky-700',
   new: 'border-amber-200/90 bg-amber-50 text-amber-800',
+}
+
+const SLA_BADGE_STYLE: Record<'good' | 'warn' | 'bad' | 'neutral', string> = {
+  good: 'border-emerald-200/80 bg-emerald-50/80 text-emerald-700',
+  warn: 'border-amber-200/80 bg-amber-50/80 text-amber-800',
+  bad: 'border-rose-200/80 bg-rose-50 text-rose-700',
+  neutral: 'border-slate-200/80 bg-slate-50 text-slate-500',
 }
 
 const IMPACT_DOT: Record<string, { dot: string; text: string }> = {
@@ -59,16 +69,31 @@ const formatTime = (value: string | null) => {
   }).format(date)
 }
 
-export default function ReportIncidentLedger({ data, filters, database }: Props) {
+function buildPageList(current: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1)
+  }
+  const items: Array<number | 'ellipsis'> = [1]
+  const start = Math.max(2, current - 1)
+  const end = Math.min(totalPages - 1, current + 1)
+  if (start > 2) items.push('ellipsis')
+  for (let p = start; p <= end; p += 1) items.push(p)
+  if (end < totalPages - 1) items.push('ellipsis')
+  items.push(totalPages)
+  return items
+}
+
+export default function ReportIncidentLedger({
+  data,
+  filters,
+  database,
+}: Props) {
   const [page, setPage] = useState(1)
   const [serverPage, setServerPage] = useState<ReportIncidentPage | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [exporting, setExporting] = useState(false)
-  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [retry, setRetry] = useState(0)
   const [snapshotTime] = useState(() => Date.now())
-  const exportController = useRef<AbortController | null>(null)
   const localRows = useMemo(() => buildLocalReportIncidents(data, filters), [data, filters])
 
   useEffect(() => {
@@ -104,8 +129,6 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
     }
   }, [database, filters, page, retry])
 
-  useEffect(() => () => exportController.current?.abort(), [])
-
   const rows = database
     ? (serverPage?.rows ?? [])
     : localRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -113,92 +136,29 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
   const pages = total === undefined ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE))
   const rangeStart = rows.length > 0 ? (page - 1) * PAGE_SIZE + 1 : 0
   const rangeEnd = (page - 1) * PAGE_SIZE + rows.length
-
-  const exportCsv = async () => {
-    setExporting(true)
-    setExportNote(null)
-    const controller = new AbortController()
-    exportController.current = controller
-    try {
-      const allRows = database
-        ? await loadAllReportIncidents(filters, controller.signal)
-        : localRows
-      if (controller.signal.aborted) return
-      const url = URL.createObjectURL(
-        new Blob([buildIncidentReportCsv(allRows)], { type: 'text/csv;charset=utf-8' }),
-      )
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `So-su-co-${database ? 'API' : 'du-lieu-thiet-bi'}-${filters.from}-${filters.to}.csv`
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setExportNote({
-        ok: true,
-        text: `Đã xuất ${allRows.length.toLocaleString('vi-VN')} hồ sơ ra CSV.`,
-      })
-    } catch (reason) {
-      if (!controller.signal.aborted) {
-        setExportNote({
-          ok: false,
-          text: reason instanceof Error ? reason.message : 'Xuất CSV thất bại.',
-        })
-      }
-    } finally {
-      if (!controller.signal.aborted) setExporting(false)
-    }
-  }
+  const pageItems = buildPageList(page, pages)
 
   return (
     <section className="report-no-print overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-panel">
-      {/* Minimalist Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-water-50 text-water-700">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-white via-white to-emerald-50/35 px-4 py-3.5 sm:px-5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-600">
             <FileSpreadsheet className="size-4" aria-hidden="true" />
           </span>
-          <h3 className="text-sm font-bold text-slate-800">Sổ sự cố</h3>
-          {total !== undefined && (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-              {total.toLocaleString('vi-VN')}
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">Sổ chi tiết sự cố</h3>
+            {total !== undefined && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                {total.toLocaleString('vi-VN')} hồ sơ
+              </span>
+            )}
+            <span className="hidden rounded-md border border-emerald-200/70 bg-emerald-50/60 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 sm:inline">
+              Đủ 21 trường chi tiết
             </span>
-          )}
-          <span className="hidden rounded-md border border-slate-200/80 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-400 sm:inline">
-            UTC+7
-          </span>
+          </div>
         </div>
 
-        <button
-          className="ghost-btn !h-8 !gap-1.5 !rounded-xl !border-slate-200 !bg-slate-50/70 !px-3 !text-xs hover:!border-water-300 hover:!bg-water-50 hover:!text-water-900 disabled:opacity-50"
-          type="button"
-          disabled={exporting || loading}
-          onClick={() => void exportCsv()}
-        >
-          {exporting ? (
-            <RefreshCw className="size-3.5 animate-spin text-water-700" />
-          ) : (
-            <Download className="size-3.5 text-water-700" />
-          )}
-          {exporting ? 'Đang xuất…' : 'Xuất CSV'}
-        </button>
       </header>
-
-      {exportNote && (
-        <div
-          role="status"
-          className={`flex items-center gap-2 border-b px-4 py-2 text-xs font-medium sm:px-5 ${
-            exportNote.ok
-              ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800'
-              : 'border-rose-200/80 bg-rose-50/70 text-rose-800'
-          }`}
-        >
-          {exportNote.ok ? (
-            <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
-          ) : (
-            <AlertCircle className="size-3.5 shrink-0 text-rose-600" />
-          )}
-          {exportNote.text}
-        </div>
-      )}
 
       {error ? (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-rose-50/50 p-5 text-xs text-rose-800">
@@ -208,7 +168,7 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
           </span>
           <button
             type="button"
-            className="ghost-btn !h-8 !px-3 !text-xs"
+            className="ghost-btn !h-8 !rounded-xl !px-3 !text-xs"
             onClick={() => setRetry((current) => current + 1)}
           >
             Thử lại
@@ -238,21 +198,23 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[940px] text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <table className="w-full min-w-[1180px] text-left text-xs">
+            <thead className="border-b border-slate-100 bg-slate-50/75 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="px-4 py-2.5 sm:pl-5">Mã &amp; Địa điểm</th>
-                <th className="px-3 py-2.5">Loại</th>
+                <th className="w-10 px-3 py-2.5 text-center sm:pl-5">#</th>
+                <th className="px-3 py-2.5">Hồ sơ &amp; Địa điểm</th>
+                <th className="px-3 py-2.5">Hiện trạng &amp; Khắc phục</th>
+                <th className="px-3 py-2.5">Phân loại</th>
                 <th className="px-3 py-2.5">Trạng thái</th>
+                <th className="px-3 py-2.5">Đánh giá SLA</th>
                 <th className="px-3 py-2.5">Phụ trách</th>
-                <th className="px-3 py-2.5">Ghi nhận</th>
-                <th className="px-3 py-2.5">Hạn SLA</th>
-                <th className="px-3 py-2.5">Hoàn tất</th>
+                <th className="px-3 py-2.5">Mốc giờ (UTC+7)</th>
                 <th className="px-4 py-2.5 sm:pr-5">Ảnh hưởng</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100/90 bg-white">
-              {rows.map((row) => {
+              {rows.map((row, index) => {
+                const stt = (page - 1) * PAGE_SIZE + index + 1
                 const sev = SEVERITY_STYLE[row.severity] ?? {
                   dot: 'bg-slate-400',
                   text: 'text-slate-600',
@@ -263,13 +225,20 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
                   dot: 'bg-slate-300',
                   text: 'text-slate-500',
                 }
-                const isOverdue =
-                  row.status !== 'resolved' &&
-                  Boolean(row.dueAt && new Date(row.dueAt).getTime() < snapshotTime)
+                const sla = evaluateIncidentSla(row, snapshotTime)
+                const hasCoords =
+                  typeof row.latitude === 'number' &&
+                  typeof row.longitude === 'number' &&
+                  Number.isFinite(row.latitude) &&
+                  Number.isFinite(row.longitude)
 
                 return (
-                  <tr key={row.id} className="align-middle transition hover:bg-water-50/35">
-                    <td className="max-w-[260px] px-4 py-2.5 sm:pl-5">
+                  <tr key={row.id} className="align-top transition hover:bg-water-50/35">
+                    <td className="px-3 py-3 text-center font-mono text-[11px] text-slate-400 sm:pl-5">
+                      {stt}
+                    </td>
+
+                    <td className="max-w-[240px] px-3 py-3">
                       <div className="flex items-center gap-1.5">
                         <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                           {row.code}
@@ -278,14 +247,50 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
                           {row.name}
                         </span>
                       </div>
-                      {row.address && (
-                        <p className="mt-0.5 truncate text-[11px] text-slate-400" title={row.address}>
-                          {row.address}
+                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                        <span className="truncate" title={row.address || 'Chưa cập nhật địa chỉ'}>
+                          {row.address || 'Chưa cập nhật địa chỉ'}
+                        </span>
+                        {hasCoords && (
+                          <a
+                            href={`https://www.google.com/maps?q=${row.latitude},${row.longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Mở vị trí trên Google Maps"
+                            className="shrink-0 text-water-700 hover:text-water-900"
+                          >
+                            <ExternalLink className="size-3" />
+                          </a>
+                        )}
+                      </div>
+                      {row.linkedAssets && (
+                        <p
+                          className="mt-0.5 truncate text-[10.5px] font-medium text-teal-700"
+                          title={row.linkedAssets}
+                        >
+                          Tài sản: {row.linkedAssets}
                         </p>
                       )}
                     </td>
 
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="max-w-[260px] px-3 py-3">
+                      <p
+                        className="line-clamp-2 text-xs leading-snug text-slate-700"
+                        title={row.description}
+                      >
+                        {row.description || '—'}
+                      </p>
+                      {(row.resolutionNote || row.initialResponse) && (
+                        <p
+                          className="mt-1 line-clamp-1 text-[11px] text-emerald-700"
+                          title={row.resolutionNote || row.initialResponse || ''}
+                        >
+                          ↳ {row.resolutionNote || row.initialResponse}
+                        </p>
+                      )}
+                    </td>
+
+                    <td className="whitespace-nowrap px-3 py-3">
                       <p className="font-medium text-slate-700">{label(row.incidentType)}</p>
                       <p className={`mt-0.5 inline-flex items-center gap-1 text-[11px] ${sev.text}`}>
                         <span className={`size-1.5 rounded-full ${sev.dot}`} />
@@ -293,41 +298,51 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
                       </p>
                     </td>
 
-                    <td className="whitespace-nowrap px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3 py-3">
                       <span
                         className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge}`}
                       >
                         {label(row.status)}
                       </span>
+                      {row.detectionChannel && (
+                        <p className="mt-1 text-[10.5px] text-slate-400">
+                          {REPORT_CHANNEL_LABELS[row.detectionChannel] ?? row.detectionChannel}
+                        </p>
+                      )}
                     </td>
 
-                    <td className="max-w-[140px] truncate px-3 py-2.5">
+                    <td className="whitespace-nowrap px-3 py-3">
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${SLA_BADGE_STYLE[sla.tone]}`}
+                      >
+                        {sla.label}
+                      </span>
+                      {sla.durationHours !== null && (
+                        <p className="mt-1 font-mono text-[10.5px] text-slate-500">
+                          Xử lý: {sla.durationHours}h
+                        </p>
+                      )}
+                    </td>
+
+                    <td className="max-w-[130px] truncate px-3 py-3">
                       {row.assignedTo ? (
                         <span className="font-medium text-slate-700">{row.assignedTo}</span>
                       ) : (
-                        <span className="text-slate-300">—</span>
+                        <span className="text-amber-600">Chưa giao</span>
                       )}
                     </td>
 
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-slate-500">
-                      {formatTime(row.reportedAt)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px]">
-                      {isOverdue ? (
-                        <span className="rounded-md bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700 ring-1 ring-rose-200/70">
-                          {formatTime(row.dueAt)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">{formatTime(row.dueAt)}</span>
+                    <td className="whitespace-nowrap px-3 py-3 font-mono text-[10.5px] leading-relaxed text-slate-500">
+                      <p>Mở: {formatTime(row.reportedAt)}</p>
+                      <p>Hạn: {formatTime(row.dueAt)}</p>
+                      {row.resolvedAt && (
+                        <p className="font-semibold text-emerald-700">
+                          Đóng: {formatTime(row.resolvedAt)}
+                        </p>
                       )}
                     </td>
 
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-slate-500">
-                      {formatTime(row.resolvedAt)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-2.5 text-[11px] sm:pr-5">
+                    <td className="whitespace-nowrap px-4 py-3 text-[11px] sm:pr-5">
                       <span className={`inline-flex items-center gap-1.5 ${impact.text}`}>
                         <span className={`size-1.5 rounded-full ${impact.dot}`} />
                         {label(row.serviceImpact)}
@@ -341,7 +356,7 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
         </div>
       )}
 
-      <footer className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/40 px-4 py-2 text-xs text-slate-400 sm:px-5">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/40 px-4 py-2.5 text-xs text-slate-400 sm:px-5">
         <span>
           {total === undefined
             ? '…'
@@ -359,9 +374,27 @@ export default function ReportIncidentLedger({ data, filters, database }: Props)
           >
             <ChevronLeft className="size-4" />
           </button>
-          <span className="min-w-[3rem] text-center font-mono text-[11px] font-semibold text-slate-600">
-            {page}/{pages}
-          </span>
+          {pageItems.map((item, idx) =>
+            item === 'ellipsis' ? (
+              <span key={`e-${idx}`} className="px-1 text-slate-300">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setPage(item)}
+                disabled={loading}
+                className={`h-7 min-w-7 rounded-lg px-1.5 font-mono text-[11px] font-bold transition ${
+                  item === page
+                    ? 'bg-water-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {item}
+              </button>
+            ),
+          )}
           <button
             type="button"
             aria-label="Trang sau"

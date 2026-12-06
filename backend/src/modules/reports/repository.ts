@@ -142,29 +142,71 @@ export async function getReportSummary(query: ReportSummaryQuery) {
   }
 }
 
-interface ReportIncidentRow extends QueryResultRow {
-  id: string; incident_code: string; name: string; incident_type: string; severity: string; status: string
-  address: string; assigned_to: string | null; reported_at: Date; due_at: Date | null; resolved_at: Date | null
-  service_impact: string; total_count: string
+interface ReportIncidentDbRow extends QueryResultRow {
+  id: string
+  incident_code: string
+  name: string
+  incident_type: string
+  severity: string
+  status: string
+  description: string
+  address: string
+  assigned_to: string | null
+  reported_at: Date
+  due_at: Date | null
+  resolved_at: Date | null
+  escalation_level: number
+  latitude: number | null
+  longitude: number | null
+  service_impact: string
+  detection_channel: string | null
+  initial_response: string | null
+  resolution_note: string | null
+  linked_assets: string | null
+  total_count: string
 }
 
 export async function getReportIncidents(query: ReportIncidentsQuery) {
   const values = filterValues(query)
   const where = periodWhere('reported_at')
-  const result = await getPool().query<ReportIncidentRow>(
-    `select id, incident_code, name, incident_type, severity, status, address, assigned_to, reported_at, due_at, resolved_at,
-     case when details #>> '{intake,serviceImpact}' in ('none','reduced','interrupted') then details #>> '{intake,serviceImpact}' else 'unknown' end as service_impact,
-     count(*) over()::text as total_count from incidents where ${where}
-     order by reported_at desc, id asc limit $4 offset $5`, [...values, query.limit, query.offset],
+  const result = await getPool().query<ReportIncidentDbRow>(
+    `select id, incident_code, name, incident_type, severity, status, description, address, assigned_to,
+       reported_at, due_at, resolved_at, escalation_level,
+       ST_Y(geom)::float8 as latitude, ST_X(geom)::float8 as longitude,
+       case when details #>> '{intake,serviceImpact}' in ('none','reduced','interrupted') then details #>> '{intake,serviceImpact}' else 'unknown' end as service_impact,
+       details #>> '{intake,detectionChannel}' as detection_channel,
+       details #>> '{intake,initialResponse}' as initial_response,
+       (select h.note from incident_status_history h where h.incident_id = incidents.id and h.to_status = 'resolved' and nullif(trim(h.note), '') is not null order by h.changed_at desc limit 1) as resolution_note,
+       (select string_agg(a.name, '; ' order by link.linked_at) from incident_assets link join assets a on a.id = link.asset_id where link.incident_id = incidents.id and a.deleted_at is null) as linked_assets,
+       count(*) over()::text as total_count
+     from incidents where ${where}
+     order by reported_at desc, id asc limit $4 offset $5`,
+    [...values, query.limit, query.offset],
   )
   const total = result.rows.length > 0 ? Number(result.rows[0]!.total_count)
     : Number((await getPool().query<{ total: string }>(`select count(*)::text as total from incidents where ${where}`, values)).rows[0]!.total)
   return {
     rows: result.rows.map((row) => ({
-      id: row.id, code: row.incident_code, name: row.name, incidentType: row.incident_type,
-      severity: row.severity, status: row.status, address: row.address, assignedTo: row.assigned_to,
-      reportedAt: row.reported_at.toISOString(), dueAt: row.due_at?.toISOString() ?? null,
-      resolvedAt: row.resolved_at?.toISOString() ?? null, serviceImpact: row.service_impact,
+      id: row.id,
+      code: row.incident_code,
+      name: row.name,
+      incidentType: row.incident_type,
+      severity: row.severity,
+      status: row.status,
+      description: row.description ?? '',
+      address: row.address,
+      assignedTo: row.assigned_to,
+      reportedAt: row.reported_at.toISOString(),
+      dueAt: row.due_at?.toISOString() ?? null,
+      resolvedAt: row.resolved_at?.toISOString() ?? null,
+      serviceImpact: row.service_impact,
+      escalationLevel: Number(row.escalation_level ?? 0),
+      latitude: typeof row.latitude === 'number' && Number.isFinite(row.latitude) ? row.latitude : null,
+      longitude: typeof row.longitude === 'number' && Number.isFinite(row.longitude) ? row.longitude : null,
+      detectionChannel: row.detection_channel ?? null,
+      initialResponse: row.initial_response ?? null,
+      resolutionNote: row.resolution_note ?? null,
+      linkedAssets: row.linked_assets ?? null,
     })),
     meta: { total, limit: query.limit, offset: query.offset },
   }

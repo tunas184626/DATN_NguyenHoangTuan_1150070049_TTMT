@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import type { LayerDataState } from '../../src/types/gis'
 import type { ReportIncidentRow } from '../../src/types/reports'
 import { buildIncidentReportCsv, buildLocalReport, buildReportBusiness, reportCsvCell } from '../../src/utils/reports'
+import { buildExecutiveReportXlsx } from '../../src/utils/reportExcelExport'
 import { apiGet } from '../../src/services/apiClient'
 import { loadAllReportIncidents } from '../../src/services/reportService'
 
@@ -139,5 +140,40 @@ describe('reporting business scope, completeness and export', () => {
     expect(csv).toContain('"Đức Hòa, ""khu 1""\nNgõ 2"')
     expect(reportCsvCell('\t+cmd')).toBe('"\'\t+cmd"')
     expect(reportCsvCell('Bình thường')).toBe('"Bình thường"')
+  })
+
+  it('builds a valid multi-sheet OOXML .xlsx workbook with executive summary, SLA ledger and formula protection', () => {
+    const empty = { type: 'FeatureCollection' as const, features: [] }
+    const data: LayerDataState = {
+      waterPlant: empty, rawWaterLakes: empty, pipelines: empty, canals: empty,
+      supplyZones: empty, boundaries: empty, labels: empty, incidents: empty,
+    }
+    const summary = buildLocalReport(data, filters)
+    const bytes = buildExecutiveReportXlsx(
+      summary,
+      [row('1', { name: '=CMD()', description: 'Vỡ ống chính', resolutionNote: 'Đã hàn ống', latitude: 10.8845, longitude: 106.4255 })],
+      data,
+      {
+        reportTitle: 'Báo cáo điều hành trình Giám đốc',
+        organizationName: 'Công ty Cấp nước',
+        preparedBy: 'Nguyễn Hoàng Tuấn',
+        approverName: 'Ban Giám đốc',
+        executiveNote: 'Đề nghị ưu tiên kinh phí thay van khu vực Đức Hòa.',
+        reportCode: 'BC-20261206-TEST',
+      },
+    )
+    expect(bytes[0]).toBe(0x50) // 'P'
+    expect(bytes[1]).toBe(0x4b) // 'K'
+    const rawText = new TextDecoder().decode(bytes)
+    expect(rawText).toContain('[Content_Types].xml')
+    expect(rawText).toContain('xl/workbook.xml')
+    expect(rawText).toContain('xl/styles.xml')
+    expect(rawText).toContain('xl/worksheets/sheet1.xml')
+    expect(rawText).toContain('xl/worksheets/sheet2.xml')
+    expect(rawText).toContain('xl/worksheets/sheet3.xml')
+    expect(rawText).toContain('BÁO CÁO ĐIỀU HÀNH TRÌNH GIÁM ĐỐC')
+    expect(rawText).toContain('GIÁM ĐỐC PHÊ DUYỆT')
+    expect(rawText).toContain("'=CMD()")
+    expect(rawText).toContain('Đã hàn ống')
   })
 })

@@ -5,7 +5,7 @@ import {
   BarChart3,
   CalendarRange,
   CheckCircle2,
-  Download,
+  FileSpreadsheet,
   Filter,
   Inbox,
   Layers,
@@ -32,16 +32,23 @@ import {
 } from 'recharts'
 import type { DataSourceMode, LayerDataState } from '../../types/gis'
 import type { ReportFilters, ReportSummaryData } from '../../types/reports'
-import { loadReportSummary } from '../../services/reportService'
-import { buildLocalReport } from '../../utils/reports'
+import { loadAllReportIncidents, loadReportSummary } from '../../services/reportService'
+import { buildLocalReport, buildLocalReportIncidents } from '../../utils/reports'
+import { buildExecutiveReportXlsx, type ExecutiveReportExportOptions } from '../../utils/reportExcelExport'
 import { flattenAllFeatures } from '../../utils/metrics'
 import ReportBusiness from './ReportBusiness'
+import ReportExportModal from './ReportExportModal'
 import ReportIncidentLedger from './ReportIncidentLedger'
 
 interface ReportsViewProps {
   data: LayerDataState
   dataSourceMode: DataSourceMode
   preparedBy: string
+}
+
+interface ExportFeedback {
+  ok: boolean
+  text: string
 }
 
 const ASSET_STATUS_META: Record<string, { label: string; color: string; dot: string }> = {
@@ -174,14 +181,21 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
   const [serverReport, setServerReport] = useState<ReportSummaryData | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [issuedAt, setIssuedAt] = useState(new Date().toISOString())
+  const [issuedAt] = useState(() => new Date().toISOString())
   const [view, setView] = useState<'summary' | 'ledger'>('summary')
+  const [exporting, setExporting] = useState(false)
+  const [showExportModal, setShowExportModal] = useState(false)
+  const [exportFeedback, setExportFeedback] = useState<ExportFeedback | null>(null)
+  const [regionOpen, setRegionOpen] = useState(false)
+
   const requestVersion = useRef(0)
   const initialFilters = useRef(appliedFilters)
+  const exportController = useRef<AbortController | null>(null)
 
   const localReport = useMemo(() => buildLocalReport(data, appliedFilters), [appliedFilters, data])
   const report = serverReport ?? localReport
   const code = useMemo(() => getReportCode(report, issuedAt), [issuedAt, report])
+  const isDatabase = report.trace.source === 'database'
 
   const assetChart = useMemo(
     () =>
@@ -235,9 +249,22 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
     [data],
   )
 
+  const filteredRegions = useMemo(() => {
+    const q = draftFilters.region.trim().toLocaleLowerCase('vi')
+    const matched = q
+      ? regionSuggestions.filter(
+          (item) => item.toLocaleLowerCase('vi').includes(q) && item !== draftFilters.region.trim(),
+        )
+      : regionSuggestions
+    return matched.slice(0, 6)
+  }, [draftFilters.region, regionSuggestions])
+
   const fetchReport = useCallback(
     async (filters: ReportFilters) => {
       const version = ++requestVersion.current
+      exportController.current?.abort()
+      setExporting(false)
+      setExportFeedback(null)
       setAppliedFilters(filters)
       setServerReport(null)
       setError('')
@@ -269,17 +296,19 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
     return () => window.clearTimeout(timer)
   }, [fetchReport])
 
-  const handleApply = () => {
-    if (!draftFilters.from || !draftFilters.to) {
+  useEffect(() => () => exportController.current?.abort(), [])
+
+  const applyWithFilters = (next: ReportFilters) => {
+    if (!next.from || !next.to) {
       setError('Vui lòng chọn từ ngày và đến ngày.')
       return
     }
-    if (draftFilters.from > draftFilters.to) {
+    if (next.from > next.to) {
       setError('Ngày kết thúc phải sau ngày bắt đầu.')
       return
     }
-    const from = new Date(draftFilters.from)
-    const to = new Date(draftFilters.to)
+    const from = new Date(next.from)
+    const to = new Date(next.to)
     if (
       (to.getUTCFullYear() - from.getUTCFullYear()) * 12 +
         to.getUTCMonth() -
@@ -289,12 +318,18 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
       setError('Hỗ trợ tối đa 120 tháng.')
       return
     }
-    void fetchReport({ ...draftFilters, region: draftFilters.region.trim() })
+    void fetchReport({ ...next, region: next.region.trim() })
+  }
+
+  const handleApply = () => {
+    setRegionOpen(false)
+    applyWithFilters(draftFilters)
   }
 
   const handleReset = () => {
     const next = defaultFilters()
     setDraftFilters(next)
+    setRegionOpen(false)
     void fetchReport(next)
   }
 
@@ -302,6 +337,7 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
     const range = buildPresetRange(preset)
     const next: ReportFilters = { ...range, region: draftFilters.region.trim() }
     setDraftFilters(next)
+    setRegionOpen(false)
     void fetchReport(next)
   }
 
@@ -310,22 +346,46 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
     draftFilters.to !== appliedFilters.to ||
     draftFilters.region.trim() !== appliedFilters.region
 
-  const handlePrint = () => {
-    const nextIssuedAt = new Date().toISOString()
-    setIssuedAt(nextIssuedAt)
-    const previousTitle = document.title
-    document.title = `Bao-cao-WebGIS-${getReportCode(report, nextIssuedAt)}`
-    window.addEventListener(
-      'afterprint',
-      () => {
-        document.title = previousTitle
-      },
-      { once: true },
-    )
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.print()))
+  const runExport = async (options: ExecutiveReportExportOptions) => {
+    if (exporting || loading) return
+    setExporting(true)
+    setExportFeedback(null)
+    const controller = new AbortController()
+    exportController.current = controller
+    try {
+      const allRows = isDatabase
+        ? await loadAllReportIncidents(appliedFilters, controller.signal)
+        : buildLocalReportIncidents(data, appliedFilters)
+      if (controller.signal.aborted) return
+
+      const bytes = buildExecutiveReportXlsx(report, allRows, data, options)
+      const scopeTag = isDatabase ? 'API' : 'cuc-bo'
+      const blob = new Blob([bytes.buffer as ArrayBuffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `Bao-cao-Dieu-hanh-${scopeTag}-${appliedFilters.from}-${appliedFilters.to}.xlsx`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setExportFeedback({
+        ok: true,
+        text: `Đã xuất báo cáo Excel (${allRows.length.toLocaleString('vi-VN')} sự cố).`,
+      })
+      setShowExportModal(false)
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setExportFeedback({
+          ok: false,
+          text: reason instanceof Error ? reason.message : 'Xuất báo cáo thất bại.',
+        })
+      }
+    } finally {
+      if (!controller.signal.aborted) setExporting(false)
+    }
   }
 
-  const isDatabase = report.trace.source === 'database'
   const sourceLabel = isDatabase ? 'Trực tuyến' : 'Cục bộ'
   const resolvedRate =
     report.summary.incidents > 0
@@ -391,8 +451,7 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
   return (
     <div className="report-print-root h-full overflow-y-auto pr-0.5">
       {/* Sleek Minimal Command & Filter Toolbar */}
-      <section className="report-no-print mb-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-panel">
-        {/* Row 1: Title, Status Pill, View Switcher, PDF */}
+      <section className="report-no-print mb-3 rounded-2xl border border-slate-200/80 bg-white shadow-panel">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
@@ -417,49 +476,65 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <nav
               className="flex gap-0.5 rounded-xl border border-slate-200/80 bg-slate-100/80 p-0.5"
               aria-label="Nội dung báo cáo"
             >
-              {(
-                [
-                  ['summary', 'Tổng quan', BarChart3],
-                  ['ledger', 'Sổ sự cố', Table2],
-                ] as const
-              ).map(([key, title, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={view === key}
-                  onClick={() => setView(key)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    view === key
-                      ? 'bg-white text-water-900 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-900'
+              <button
+                type="button"
+                aria-pressed={view === 'summary'}
+                onClick={() => setView('summary')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  view === 'summary'
+                    ? 'bg-white text-water-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <BarChart3 className="size-3.5" aria-hidden="true" />
+                Tổng quan
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'ledger'}
+                onClick={() => setView('ledger')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  view === 'ledger'
+                    ? 'bg-white text-water-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Table2 className="size-3.5" aria-hidden="true" />
+                Sổ chi tiết
+                <span
+                  className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-extrabold ${
+                    view === 'ledger'
+                      ? 'bg-water-100 text-water-800'
+                      : 'bg-slate-200/80 text-slate-600'
                   }`}
                 >
-                  <Icon className="size-3.5" aria-hidden="true" />
-                  {title}
-                </button>
-              ))}
+                  {report.summary.incidents}
+                </span>
+              </button>
             </nav>
 
             <button
               type="button"
-              onClick={handlePrint}
-              disabled={loading}
-              title="Xuất báo cáo PDF"
-              className="primary-btn !h-8 !gap-1.5 !rounded-xl !px-3 !text-xs shadow-sm disabled:opacity-50"
+              onClick={() => {
+                setExportFeedback(null)
+                setShowExportModal(true)
+              }}
+              disabled={loading || exporting}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-600/90 bg-gradient-to-r from-emerald-600 to-teal-600 px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Download className="size-3.5" aria-hidden="true" />
-              PDF
+              <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+              Xuất Excel
             </button>
           </div>
         </div>
 
-        {/* Row 2: One-Line Filter Strip */}
-        <div className="bg-slate-50/50 px-4 py-2.5 sm:px-5">
+        {/* Row 2: One-Line Filter Strip with Custom Region Dropdown */}
+        <div className="rounded-b-2xl bg-slate-50/50 px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1" role="group" aria-label="Kỳ báo cáo nhanh">
               {REPORT_PRESETS.map((preset) => {
@@ -518,24 +593,39 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
               </label>
             </div>
 
-            <div className="relative min-w-[150px] flex-1">
+            {/* Custom Region Autocomplete (Replaces native browser datalist) */}
+            <div
+              className="relative min-w-[155px] flex-1"
+              onBlur={(event) => {
+                if (
+                  !(event.relatedTarget instanceof Node) ||
+                  !event.currentTarget.contains(event.relatedTarget)
+                ) {
+                  setRegionOpen(false)
+                }
+              }}
+            >
               <MapPin
                 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
               />
               <input
                 aria-label="Lọc theo khu vực"
+                autoComplete="off"
                 className="field-input !h-8 w-full !rounded-xl !py-1 !pl-8 !pr-7 !text-xs"
-                list="report-region-suggestions"
                 value={draftFilters.region}
                 placeholder="Khu vực..."
-                onChange={(event) =>
+                onFocus={() => setRegionOpen(true)}
+                onChange={(event) => {
                   setDraftFilters((current) => ({ ...current, region: event.target.value }))
-                }
+                  setRegionOpen(true)
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault()
                     handleApply()
+                  } else if (event.key === 'Escape') {
+                    setRegionOpen(false)
                   }
                 }}
               />
@@ -543,19 +633,37 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
                 <button
                   type="button"
                   aria-label="Xóa khu vực lọc"
-                  onClick={() =>
-                    setDraftFilters((current) => ({ ...current, region: '' }))
-                  }
+                  onClick={() => {
+                    const cleared = { ...draftFilters, region: '' }
+                    setDraftFilters(cleared)
+                    if (appliedFilters.region) applyWithFilters(cleared)
+                  }}
                   className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="size-3" />
                 </button>
               )}
-              <datalist id="report-region-suggestions">
-                {regionSuggestions.map((region) => (
-                  <option key={region} value={region} />
-                ))}
-              </datalist>
+
+              {regionOpen && filteredRegions.length > 0 && (
+                <div className="absolute left-0 right-0 top-9 z-40 max-h-52 overflow-y-auto rounded-xl border border-slate-200/95 bg-white p-1.5 shadow-[0_12px_28px_-4px_rgba(15,23,42,0.14)]">
+                  {filteredRegions.map((region) => (
+                    <button
+                      key={region}
+                      type="button"
+                      onClick={() => {
+                        const next = { ...draftFilters, region }
+                        setDraftFilters(next)
+                        setRegionOpen(false)
+                        applyWithFilters(next)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-teal-50/80 hover:text-teal-900"
+                    >
+                      <MapPin className="size-3 shrink-0 text-teal-600" aria-hidden="true" />
+                      <span className="truncate">{region}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -594,6 +702,26 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
             >
               <AlertCircle className="size-3.5 shrink-0 text-amber-600" />
               {error}
+            </div>
+          )}
+
+          {exportFeedback?.ok && (
+            <div
+              role="status"
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs font-medium text-emerald-900"
+            >
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600" />
+                {exportFeedback.text}
+              </span>
+              <button
+                type="button"
+                aria-label="Đóng thông báo xuất báo cáo"
+                onClick={() => setExportFeedback(null)}
+                className="rounded p-0.5 opacity-60 hover:opacity-100"
+              >
+                <X className="size-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -928,6 +1056,20 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
           </p>
         </footer>
       </div>
+
+      {showExportModal && (
+        <ReportExportModal
+          defaultPreparedBy={preparedBy}
+          reportCode={code}
+          incidentCount={report.summary.incidents}
+          assetCount={report.summary.assets}
+          periodLabel={`${formatDate(report.filters.from)} – ${formatDate(report.filters.to)}`}
+          exporting={exporting}
+          error={exportFeedback?.ok === false ? exportFeedback.text : undefined}
+          onClose={() => setShowExportModal(false)}
+          onConfirm={runExport}
+        />
+      )}
     </div>
   )
 }

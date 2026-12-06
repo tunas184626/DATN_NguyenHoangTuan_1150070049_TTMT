@@ -31,6 +31,14 @@ export interface ReportIncidentRow {
   dueAt: string | null
   resolvedAt: string | null
   serviceImpact: string
+  description?: string
+  latitude?: number | null
+  longitude?: number | null
+  escalationLevel?: number
+  detectionChannel?: string | null
+  initialResponse?: string | null
+  resolutionNote?: string | null
+  linkedAssets?: string | null
 }
 
 export interface ReportIncidentPage {
