@@ -22,6 +22,7 @@ import type {
   IncidentWorkflowStatus,
 } from '../../types/gis'
 import { getIncidentStatusMeta } from '../../utils/status'
+import { CustomSelect } from '../ui/CustomSelect'
 import { Skeleton } from '../ui/Feedback'
 import { isServerFeature } from '../../services/localDraftStore'
 
@@ -346,7 +347,18 @@ export function IncidentWorkflowPanel({
           ) : (
             <>
               <div>
+                <label
+                  htmlFor={`workflow-note-${incident.properties.id}`}
+                  className={`mb-1.5 block text-xs font-semibold ${
+                    incident.properties.status === 'in_progress' ? 'text-rose-700' : 'text-slate-700'
+                  }`}
+                >
+                  {incident.properties.status === 'in_progress'
+                    ? 'Kết quả khắc phục / Nhật ký hiện trường *'
+                    : 'Ghi chú điều phối / Nhật ký xử lý'}
+                </label>
                 <textarea
+                  id={`workflow-note-${incident.properties.id}`}
                   className="field-textarea min-h-20 text-xs"
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
@@ -444,18 +456,25 @@ export function IncidentWorkflowPanel({
             </span>
           </div>
           <div className="flex gap-2 p-3">
-            <select
-              className="field-input min-w-0 flex-1 text-xs"
+            <CustomSelect
+              size="sm"
+              ariaLabel="Chọn người xử lý"
               value={assignee}
-              onChange={(event) => setAssignee(event.target.value)}
-            >
-              <option value="">Chọn người xử lý...</option>
-              {assignees.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.displayName} · {item.role === 'technician' ? 'Kỹ thuật viên' : item.role === 'manager' ? 'Quản lý' : 'Quản trị'}
-                </option>
-              ))}
-            </select>
+              placeholder="Chọn người xử lý..."
+              options={assignees.map((item) => ({
+                value: item.id,
+                label: item.displayName,
+                sublabel:
+                  item.role === 'technician'
+                    ? 'Kỹ thuật viên'
+                    : item.role === 'manager'
+                      ? 'Quản lý'
+                      : 'Quản trị',
+              }))}
+              onChange={(value) => setAssignee(value)}
+              disabled={Boolean(busy)}
+              className="flex-1"
+            />
             <button
               type="button"
               className="ghost-btn shrink-0 px-3 text-xs font-bold"
@@ -482,19 +501,27 @@ export function IncidentWorkflowPanel({
 
         <div className="space-y-2.5 p-3">
           {canAssign && (
-            <select
-              className="field-input text-xs"
+            <CustomSelect
+              size="sm"
+              ariaLabel="Chọn thêm tài sản liên quan"
               value=""
-              onChange={(event) => {
-                const id = event.target.value
-                if (id) setSelectedAssetIds((current) => current.includes(id) ? current : [...current, id])
+              placeholder="Chọn thêm tài sản liên quan..."
+              options={availableAssets
+                .filter((asset) => !selectedAssetIds.includes(asset.properties.id))
+                .map((asset) => ({
+                  value: asset.properties.id,
+                  label: asset.properties.name,
+                }))}
+              onChange={(id) => {
+                if (id) {
+                  setSelectedAssetIds((current) =>
+                    current.includes(id) ? current : [...current, id],
+                  )
+                }
               }}
-            >
-              <option value="">Chọn thêm tài sản liên quan...</option>
-              {availableAssets.filter((asset) => !selectedAssetIds.includes(asset.properties.id)).map((asset) => (
-                <option key={asset.properties.id} value={asset.properties.id}>{asset.properties.name}</option>
-              ))}
-            </select>
+              disabled={Boolean(busy)}
+              className="w-full"
+            />
           )}
 
           <div className="space-y-1.5">

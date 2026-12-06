@@ -33,6 +33,7 @@ import { IncidentQueueRow, WorkQueueView } from './WorkQueueView'
 import { isLocalDraft } from '../../services/localDraftStore'
 import { flattenAssets, flattenIncidents } from '../../utils/metrics'
 import { formatIncidentType, getAssetStatusMeta } from '../../utils/status'
+import { CustomSelect, type CustomSelectOption } from '../ui/CustomSelect'
 import './work-queue.css'
 
 type WorkspaceTab = 'work' | 'assets' | 'incidents' | 'quality'
@@ -56,20 +57,28 @@ const TABS: Array<{ key: WorkspaceTab; label: string; icon: typeof Inbox }> = [
   { key: 'quality', label: 'Chất lượng hồ sơ', icon: ShieldCheck },
 ]
 
-const ASSET_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
-  { value: 'all', label: 'Tất cả trạng thái' },
-  { value: 'active', label: 'Đang hoạt động' },
-  { value: 'maintenance', label: 'Bảo trì' },
-  { value: 'need_inspection', label: 'Cần kiểm tra' },
-  { value: 'pending_data', label: 'Chờ bổ sung' },
+const ASSET_STATUS_OPTIONS: Array<CustomSelectOption<WorkspaceStatus>> = [
+  { value: 'all', label: 'Tất cả trạng thái', dotClass: 'bg-slate-400' },
+  { value: 'active', label: 'Đang hoạt động', dotClass: 'bg-emerald-500' },
+  { value: 'maintenance', label: 'Bảo trì', dotClass: 'bg-amber-500' },
+  { value: 'need_inspection', label: 'Cần kiểm tra', dotClass: 'bg-orange-500' },
+  { value: 'pending_data', label: 'Chờ bổ sung', dotClass: 'bg-slate-400' },
 ]
 
-const INCIDENT_STATUS_OPTIONS: Array<{ value: WorkspaceStatus; label: string }> = [
-  { value: 'all', label: 'Tất cả trạng thái' },
-  { value: 'open', label: 'Đang mở' },
-  { value: 'new', label: 'Mới ghi nhận' },
-  { value: 'in_progress', label: 'Đang xử lý' },
-  { value: 'resolved', label: 'Đã xử lý' },
+const INCIDENT_STATUS_OPTIONS: Array<CustomSelectOption<WorkspaceStatus>> = [
+  { value: 'all', label: 'Tất cả trạng thái', dotClass: 'bg-slate-400' },
+  { value: 'open', label: 'Đang mở', dotClass: 'bg-amber-500' },
+  { value: 'new', label: 'Mới ghi nhận', dotClass: 'bg-rose-500' },
+  { value: 'in_progress', label: 'Đang xử lý', dotClass: 'bg-sky-500' },
+  { value: 'resolved', label: 'Đã xử lý', dotClass: 'bg-emerald-500' },
+]
+
+const ASSET_TYPE_SELECT_OPTIONS: Array<CustomSelectOption<'all' | AssetType>> = [
+  { value: 'all', label: 'Tất cả loại tài sản' },
+  ...(Object.entries(ASSET_TYPE_LABELS) as Array<[AssetType, string]>).map(([value, label]) => ({
+    value,
+    label,
+  })),
 ]
 
 function compactSnapshot() {
@@ -516,38 +525,30 @@ export function OperationsWorkspace({
                     </label>
 
                     {tab === 'assets' && (
-                      <select
-                        aria-label="Loại tài sản"
+                      <CustomSelect
+                        ariaLabel="Loại tài sản"
                         value={assetType}
-                        onChange={(event) => {
-                          setAssetType(event.target.value as 'all' | AssetType)
+                        options={ASSET_TYPE_SELECT_OPTIONS}
+                        icon={<Layers size={14} aria-hidden="true" />}
+                        onChange={(next) => {
+                          setAssetType(next)
                           setPage(1)
                         }}
-                        className="wq-select"
-                      >
-                        <option value="all">Tất cả loại tài sản</option>
-                        {Object.entries(ASSET_TYPE_LABELS).map(([value, label]) => (
-                          <option key={value} value={value}>{label}</option>
-                        ))}
-                      </select>
+                        className="min-w-[180px]"
+                      />
                     )}
 
-                    <label className="wq-select-wrap">
-                      <SlidersHorizontal size={14} aria-hidden="true" />
-                      <select
-                        aria-label="Lọc theo trạng thái"
-                        value={status}
-                        onChange={(event) => {
-                          setStatus(event.target.value as WorkspaceStatus)
-                          setPage(1)
-                        }}
-                        className="wq-select wq-select-with-icon"
-                      >
-                        {statusOptions.map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    </label>
+                    <CustomSelect
+                      ariaLabel="Lọc theo trạng thái"
+                      value={status}
+                      options={statusOptions}
+                      icon={<SlidersHorizontal size={14} aria-hidden="true" />}
+                      onChange={(next) => {
+                        setStatus(next)
+                        setPage(1)
+                      }}
+                      className="min-w-[182px]"
+                    />
 
                     <button
                       type="button"

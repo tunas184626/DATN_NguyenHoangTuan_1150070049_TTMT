@@ -100,8 +100,12 @@ export function Topbar({
                   title={openIncidentsLabel}
                   onClick={onOpenIncidents}
                 >
-                  <span key={openIncidentCount} className="workspace-topbar__count" data-urgent={hasUrgentIncident} aria-hidden="true">
-                    {hasUrgentIncident && <TriangleAlert size={12} />}
+                  <span
+                    key={openIncidentCount}
+                    className="workspace-topbar__count"
+                    data-urgent={hasUrgentIncident}
+                    aria-hidden="true"
+                  >
                     {incidentBadgeLabel}
                   </span>
                 </button>

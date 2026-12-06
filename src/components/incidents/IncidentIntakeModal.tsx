@@ -44,6 +44,7 @@ import {
 } from '../../utils/incidentIntake'
 import { formatIncidentType, getIncidentSeverityMeta } from '../../utils/status'
 import { IncidentLocationPicker } from '../map/IncidentLocationPicker'
+import { CustomSelect } from '../ui/CustomSelect'
 
 interface IncidentIntakeModalProps {
   anchor: IncidentAnchor | null
@@ -323,11 +324,11 @@ export function IncidentIntakeModal({
     () =>
       availableAssets
         .filter((asset) => (!online || UUID.test(asset.properties.id)) && !assetIds.includes(asset.properties.id))
-        .map((asset) => (
-          <option key={asset.properties.id} value={asset.properties.id}>
-            {asset.properties.name} · {formatAssetType(asset.properties.type)}
-          </option>
-        )),
+        .map((asset) => ({
+          value: asset.properties.id,
+          label: asset.properties.name,
+          sublabel: formatAssetType(asset.properties.type),
+        })),
     [availableAssets, assetIds, online],
   )
 
@@ -995,57 +996,83 @@ export function IncidentIntakeModal({
                         />
                       </label>
 
-                      <label className="min-w-0 text-xs font-semibold text-slate-700">
-                        Ảnh hưởng cấp nước
-                        <select
+                      <div className="min-w-0 text-xs font-semibold text-slate-700">
+                        <span className="mb-1 block">Ảnh hưởng cấp nước</span>
+                        <CustomSelect
+                          size="sm"
+                          ariaLabel="Ảnh hưởng cấp nước"
                           value={serviceImpact}
-                          onChange={(event) =>
-                            setServiceImpact(event.target.value as IncidentIntake['serviceImpact'])
-                          }
-                          className={`${FIELD} mt-1 !text-xs font-normal`}
-                        >
-                          {Object.entries(SERVICE_IMPACT_LABELS).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          options={(
+                            Object.entries(SERVICE_IMPACT_LABELS) as Array<
+                              [IncidentIntake['serviceImpact'], string]
+                            >
+                          ).map(([value, label]) => ({
+                            value,
+                            label,
+                            dotClass:
+                              value === 'interrupted'
+                                ? 'bg-rose-500'
+                                : value === 'reduced'
+                                  ? 'bg-amber-500'
+                                  : value === 'none'
+                                    ? 'bg-emerald-500'
+                                    : 'bg-slate-400',
+                          }))}
+                          onChange={(next) => {
+                            setServiceImpact(next)
+                            setDirty(true)
+                            setError('')
+                          }}
+                          disabled={submitting}
+                          className="w-full"
+                        />
+                      </div>
                     </div>
 
                     <div className="grid gap-2.5 sm:grid-cols-2">
-                      <label className="min-w-0 text-xs font-semibold text-slate-700">
-                        Kênh tiếp nhận
-                        <select
+                      <div className="min-w-0 text-xs font-semibold text-slate-700">
+                        <span className="mb-1 block">Kênh tiếp nhận</span>
+                        <CustomSelect
+                          size="sm"
+                          ariaLabel="Kênh tiếp nhận"
                           value={detectionChannel}
-                          onChange={(event) =>
-                            setDetectionChannel(event.target.value as IncidentIntake['detectionChannel'])
-                          }
-                          className={`${FIELD} mt-1 !text-xs font-normal`}
-                        >
-                          {Object.entries(DETECTION_CHANNEL_LABELS).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="min-w-0 text-xs font-semibold text-slate-700">
-                        Tài sản liên quan
-                        <select
-                          value=""
-                          disabled={assetIds.length >= 50}
-                          className={`${FIELD} mt-1 !text-xs font-normal`}
-                          onChange={(event) => {
-                            const id = event.target.value
-                            if (id) setAssetIds((ids) => (ids.includes(id) ? ids : [...ids, id]))
+                          options={(
+                            Object.entries(DETECTION_CHANNEL_LABELS) as Array<
+                              [IncidentIntake['detectionChannel'], string]
+                            >
+                          ).map(([value, label]) => ({
+                            value,
+                            label,
+                          }))}
+                          onChange={(next) => {
+                            setDetectionChannel(next)
+                            setDirty(true)
+                            setError('')
                           }}
-                        >
-                          <option value="">Chọn tài sản...</option>
-                          {assetOptions}
-                        </select>
-                      </label>
+                          disabled={submitting}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <div className="min-w-0 text-xs font-semibold text-slate-700">
+                        <span className="mb-1 block">Tài sản liên quan</span>
+                        <CustomSelect
+                          size="sm"
+                          ariaLabel="Tài sản liên quan"
+                          value=""
+                          placeholder="Chọn tài sản..."
+                          options={assetOptions}
+                          disabled={submitting || assetIds.length >= 50}
+                          onChange={(id) => {
+                            if (id) {
+                              setAssetIds((ids) => (ids.includes(id) ? ids : [...ids, id]))
+                              setDirty(true)
+                              setError('')
+                            }
+                          }}
+                          className="w-full"
+                        />
+                      </div>
                     </div>
 
                     {assetIds.length > 0 && (

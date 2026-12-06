@@ -140,6 +140,7 @@
 }
 
 .workspace-topbar__nav-item {
+  position: relative;
   display: flex;
   align-self: stretch;
   align-items: center;
@@ -170,6 +171,7 @@
 }
 
 .workspace-topbar__tab:hover,
+.workspace-topbar__nav-item:hover .workspace-topbar__tab,
 .workspace-topbar__sign-in:hover,
 .workspace-topbar__clear:hover {
   background: var(--bar-field);
@@ -182,7 +184,7 @@
 
 .workspace-topbar__tab[aria-current="page"]::after {
   position: absolute;
-  inset: auto 11px 0;
+  inset: auto 10px 0;
   height: 3px;
   border-radius: 3px 3px 0 0;
   background: currentColor;
@@ -190,11 +192,12 @@
 }
 
 .workspace-topbar__tab:focus-visible {
-  outline-offset: -2px;
+  border-radius: 8px;
+  outline-offset: -4px;
 }
 
 .workspace-topbar__nav-item[data-has-count] .workspace-topbar__tab {
-  padding-right: 4px;
+  padding-right: 23px;
 }
 
 [data-role="technician"] .workspace-topbar__nav {
@@ -212,7 +215,8 @@
 }
 
 [data-role="technician"] .workspace-topbar__tab[aria-current="page"],
-[data-role="technician"] .workspace-topbar__tab:hover {
+[data-role="technician"] .workspace-topbar__tab:hover,
+[data-role="technician"] .workspace-topbar__nav-item:hover .workspace-topbar__tab {
   background: var(--bar-tint);
 }
 
@@ -221,48 +225,69 @@
 }
 
 .workspace-topbar__incident-shortcut {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 2;
   display: inline-flex;
-  min-width: 34px;
-  min-height: 34px;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
-  padding-inline: 3px;
+  border-radius: 999px;
+  padding: 2px;
+  line-height: 1;
+  transform: translateY(-92%);
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .workspace-topbar__incident-shortcut:hover,
 .workspace-topbar__incident-shortcut:focus-visible {
-  background: var(--bar-field);
+  transform: translateY(-92%) scale(1.1);
 }
 
 .workspace-topbar__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 23px;
-  height: 22px;
-  border-radius: 11px;
-  background: var(--bar-tint);
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
   padding-inline: 5px;
-  color: var(--bar-accent);
-  font-size: 12px;
-  font-weight: 750;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  box-shadow:
+    0 0 0 2px var(--bar-panel),
+    0 2px 5px rgb(234 88 12 / 28%);
 }
 
 .workspace-topbar__count[data-urgent="true"] {
-  background: #a12645;
+  background: linear-gradient(135deg, #fb7185 0%, #e11d48 100%);
   color: #fff;
+  box-shadow:
+    0 0 0 2px var(--bar-panel),
+    0 2px 6px rgb(225 29 72 / 34%);
 }
 
 @keyframes open-incident-pulse {
-  from { box-shadow: 0 0 0 0 rgb(191 48 83 / 45%); }
-  to { box-shadow: 0 0 0 7px rgb(191 48 83 / 0%); }
+  from {
+    box-shadow:
+      0 0 0 2px var(--bar-panel),
+      0 0 0 2px rgb(225 29 72 / 45%);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--bar-panel),
+      0 0 0 8px rgb(225 29 72 / 0%);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .workspace-topbar__count[data-urgent="true"] {
-    animation: open-incident-pulse 1.25s ease-out 2;
+    animation: open-incident-pulse 1.4s ease-out 2;
   }
 }
 
@@ -464,6 +489,14 @@
     padding-inline: 7px;
   }
 
+  .workspace-topbar__nav-item[data-has-count] .workspace-topbar__tab {
+    padding-right: 20px;
+  }
+
+  .workspace-topbar__incident-shortcut {
+    right: 2px;
+  }
+
   .workspace-topbar__identity,
   .workspace-topbar__secondary-action span,
   .workspace-topbar__action span {
@@ -533,11 +566,15 @@
     height: auto;
     min-height: 44px;
     border-radius: 8px;
-    padding-inline: clamp(6px, 2.6vw, 14px);
+    padding-inline: clamp(8px, 2.6vw, 14px);
+  }
+
+  .workspace-topbar .workspace-topbar__nav-item[data-has-count] .workspace-topbar__tab {
+    padding-right: 22px;
   }
 
   .workspace-topbar__incident-shortcut {
-    min-height: 44px;
+    right: 3px;
   }
 
   [data-role="technician"].workspace-topbar .workspace-topbar__tab {

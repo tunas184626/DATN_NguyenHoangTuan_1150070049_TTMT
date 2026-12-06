@@ -19,6 +19,7 @@ import type {
 import { isLocalDraft } from '../../services/localDraftStore'
 import { formatAssetType } from '../../utils/asset'
 import { formatIncidentType, getIncidentSeverityMeta, getIncidentStatusMeta } from '../../utils/status'
+import { CustomSelect } from '../ui/CustomSelect'
 import { assetChecklist } from './assetQuality'
 
 export interface WorkRecordActions {
@@ -330,22 +331,25 @@ export function WorkRecordPanel({
                   {canLoadAssignees ? (
                     <>
                       <div className="flex gap-2">
-                        <select
+                        <CustomSelect
                           id="work-assignee"
-                          className="field-input min-w-0 flex-1 !bg-white text-xs"
+                          size="sm"
                           value={assignee}
-                          onChange={(event) => setAssigneeDraft(event.target.value)}
+                          placeholder={assigneeLoading ? 'Đang tải danh bạ...' : 'Chọn nhân sự phụ trách...'}
+                          options={assignees.map((item) => ({
+                            value: item.id,
+                            label: item.displayName,
+                            sublabel:
+                              item.role === 'technician'
+                                ? 'Kỹ thuật viên'
+                                : item.role === 'manager'
+                                  ? 'Quản lý'
+                                  : 'Quản trị',
+                          }))}
+                          onChange={(value) => setAssigneeDraft(value)}
                           disabled={assigneeLoading || Boolean(busy)}
-                        >
-                          <option value="">
-                            {assigneeLoading ? 'Đang tải danh bạ...' : 'Chọn nhân sự phụ trách...'}
-                          </option>
-                          {assignees.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.displayName}
-                            </option>
-                          ))}
-                        </select>
+                          className="flex-1"
+                        />
                         <button
                           type="button"
                           className="ghost-btn shrink-0 !bg-white px-3 text-xs font-semibold"
@@ -401,7 +405,12 @@ export function WorkRecordPanel({
               )}
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700" htmlFor="work-note">
+                <label
+                  className={`block text-xs font-semibold ${
+                    incident.properties.status === 'in_progress' ? 'text-rose-700' : 'text-slate-700'
+                  }`}
+                  htmlFor="work-note"
+                >
                   {incident.properties.status === 'in_progress'
                     ? 'Kết quả khắc phục / Nhật ký hiện trường *'
                     : 'Ghi chú điều phối / Nhật ký xử lý'}
