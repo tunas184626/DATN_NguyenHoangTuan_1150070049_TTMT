@@ -685,7 +685,7 @@ npm install
 npm run dev
 ```
 
-Script `dev` đã được cấu hình là `vite --open`, vì vậy khi chạy lệnh này Vite sẽ tự mở trình duyệt mặc định ở địa chỉ local, thường là:
+Script `dev` khởi động PostGIS, chuẩn bị dữ liệu, rồi mở frontend khi API đã sẵn sàng. Địa chỉ truy cập mặc định là:
 
 ```text
 http://localhost:5173/

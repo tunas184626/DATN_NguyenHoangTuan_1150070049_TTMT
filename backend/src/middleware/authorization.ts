@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import { env } from '../config/env.js'
-import { getPool } from '../db/pool.js'
+import { databaseAccessError, getPool } from '../db/pool.js'
 import { AppError } from '../shared/errors.js'
 
 export type AppRole = 'admin' | 'manager' | 'technician'
@@ -40,7 +40,7 @@ export function authorizeRoles(...allowedRoles: AppRole[]): RequestHandler {
       response.locals.profile = { displayName: profile.display_name, role: profile.role }
       next()
     } catch (error) {
-      next(error)
+      next(databaseAccessError(error))
     }
   }
 }

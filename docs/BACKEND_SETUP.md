@@ -2,7 +2,7 @@
 
 ## Chạy local
 
-Để chạy cả dự án với tài khoản quản trị mặc định của project, mở Docker Desktop rồi chạy `npm.cmd run dev:local` ở thư mục gốc. Lệnh dùng cấu hình công khai trong `.env.example` và PostGIS local. UID quản trị được thêm khi chưa có trong `app_users`. Các tài khoản đã có giữ nguyên vai trò và trạng thái hiện tại.
+Chạy `npm.cmd run dev` ở thư mục gốc để tự khởi động PostGIS, chạy migration và mở frontend sau khi API sẵn sàng. Lệnh dùng cấu hình công khai trong `.env.example` và PostGIS local. UID quản trị được thêm khi chưa có trong `app_users`. Các tài khoản đã có giữ nguyên vai trò và trạng thái hiện tại.
 
 Để khởi động từng thành phần với cấu hình riêng:
 
@@ -17,7 +17,7 @@ npm run dev:backend
 Mở terminal khác và chạy frontend:
 
 ```powershell
-npm run dev
+npm run dev:frontend
 ```
 
 Các địa chỉ kiểm tra:

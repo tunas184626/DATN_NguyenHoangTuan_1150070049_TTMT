@@ -6,24 +6,24 @@ Báo cáo tiến độ đến **25/10/2026**: [Word/PDF, nội dung báo cáo tu
 
 ## Chạy local sau khi kéo code
 
-Mở Docker Desktop, rồi chạy ở thư mục gốc với Node.js 22.12 trở lên và Git LFS đã cài:
+Chạy ở thư mục gốc với Node.js 22.12 trở lên, Git LFS và Docker đã cài:
 
 ```powershell
-npm.cmd run dev:local
+npm.cmd run dev
 ```
 
-Lệnh cài dependency nếu thiếu, khởi động PostGIS, chạy migration và nạp dữ liệu bản đồ. Frontend và backend dùng cùng project Supabase; PostGIS local tự tạo quyền cho tài khoản quản trị đã cấu hình. Mở [trang đăng nhập](http://localhost:5173/login) và dùng tài khoản hiện có. Dừng bằng `Ctrl+C`.
+Lệnh cài dependency nếu thiếu, khởi động PostGIS, chạy migration, nạp dữ liệu và cấp quyền cho tài khoản quản trị đã cấu hình. Trên Windows, lệnh thử mở Docker Desktop nếu Engine chưa chạy. Trang đăng nhập mở sau khi API và PostGIS đã sẵn sàng. Nếu đã bật frontend hoặc backend từ lần chạy trước, dừng các tiến trình cũ bằng `Ctrl+C` trước khi chạy. `npm.cmd run dev:local` cũng chạy quy trình này.
 
-## Chạy frontend
+## Chạy riêng frontend
 
 ```powershell
 npm install
-npm run dev
+npm run dev:frontend
 ```
 
 Vite tự chuyển tiếp `/api` sang `http://localhost:3001`. Nếu backend chưa sẵn sàng, frontend chờ tối đa 3,5 giây rồi dùng dữ liệu dự phòng để giao diện không bị treo.
 
-`npm run dev` chỉ chạy frontend. Để dùng API, mở terminal thứ hai và chạy `npm run dev:backend`. Lỗi proxy `ECONNREFUSED` nghĩa là Vite chưa kết nối được API ở cổng 3001; kiểm tra `http://localhost:3001/api/health/ready` để xác nhận backend và PostGIS đã sẵn sàng.
+Khi chạy từng thành phần với cấu hình riêng, dùng `npm run dev:backend` để chạy API. Kiểm tra `http://localhost:3001/api/health/ready` để xác nhận backend, PostGIS và các bảng nghiệp vụ đã sẵn sàng.
 
 Khi dùng CAD/dữ liệu dự phòng, các tài sản và sự cố thêm/sửa được lưu riêng trong trình duyệt và ghép lại với bản đồ sau khi refresh. Các thao tác xử lý sự cố lưu tạm cũng được giữ lại. Giao diện ghi rõ “Lưu trên thiết bị”; nếu trình duyệt không lưu được, form báo lỗi thay vì báo thành công. Bản lưu tạm chưa tự động gửi lên máy chủ khi API hoạt động trở lại. Ảnh đính kèm chỉ được lưu khi tải lên máy chủ thành công.
 

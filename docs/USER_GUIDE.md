@@ -8,6 +8,7 @@ Yeu cau may cai san:
 
 - Node.js `20.19+`, `22.12+` hoac moi hon.
 - npm di kem Node.js.
+- Docker Desktop de chay PostGIS local.
 - Git LFS neu clone repo co file du lieu `.geojson` lon.
 
 Kiem tra phien ban:
@@ -40,7 +41,7 @@ Sau khi Vite khoi dong, mo URL hien trong terminal, thuong la:
 http://localhost:5173/
 ```
 
-Project da cau hinh `npm run dev` voi `vite --open`, nen khi chay lenh nay Vite se tu mo URL bang trinh duyet mac dinh cua may.
+`npm run dev` khoi dong PostGIS, nap du lieu va mo trinh duyet sau khi API san sang. Neu can chay rieng giao dien voi cau hinh tuy chinh, dung `npm run dev:frontend`.
 
 Neu gap loi `vite is not recognized`, nghia la chua cai dependencies. Chay lai:
 

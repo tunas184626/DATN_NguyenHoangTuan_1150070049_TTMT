@@ -3236,6 +3236,7 @@ function App() {
   if ((configured || atLogin) && !user) return <LoginPage />
   if (configured && profileError) {
     let title = 'Không tải được quyền truy cập'
+    if (profileError.code?.startsWith('DATABASE_')) title = 'Cơ sở dữ liệu chưa sẵn sàng'
     if (profileError.code === 'USER_NOT_PROVISIONED') title = 'Tài khoản chưa được cấp quyền'
     if (profileError.status === 401) title = 'Cần đăng nhập lại'
 

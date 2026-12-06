@@ -73,7 +73,7 @@ async function setupAuth() {
   await writeFile(frontendEnv, updateEnv(frontend, frontendSettings), 'utf8')
   await writeFile(backendEnv, updateEnv(backend, backendSettings), 'utf8')
 
-  console.log('Đã lưu cấu hình Supabase. Chạy lại npm run dev và npm run dev:backend.')
+  console.log('Đã lưu cấu hình Supabase. Chạy lại npm run dev:frontend và npm run dev:backend để dùng cấu hình riêng.')
   console.log('Mở http://localhost:5173/login để đăng nhập bằng tài khoản của project.')
 }
 
