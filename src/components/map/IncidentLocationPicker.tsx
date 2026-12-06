@@ -14,15 +14,22 @@ import { loadOperationalCadLayers } from '../../data/dataService'
 import type { AssetCollection, AssetFeature } from '../../types/gis'
 import { formatAssetType } from '../../utils/asset'
 import { parseCoordinatesOrGoogleMapsUrl } from '../../utils/coordinates'
+import { formatLocationAccuracy, LOCATION_ACCURACY_TARGET_METERS, type DeviceLocation } from '../../utils/deviceLocation'
 import { getFeatureBounds } from '../../utils/geo'
 import { normalizeSearchText } from '../../utils/textUtils'
 import { BasemapTiles, type BasemapStyle } from './BasemapTiles'
+import { DeviceLocationLayer } from './DeviceLocationLayer'
 import { MapResizeController } from './MapResizeController'
 
 interface Props {
   className?: string
   position: [number, number] | null
   assets?: AssetFeature[]
+  deviceLocation: DeviceLocation | null
+  locating: boolean
+  locationError: string
+  onLocate: () => void
+  focusRevision?: number
   onChange: (position: [number, number]) => void
   onSuggestAddress?: (address: string) => void
 }
@@ -147,12 +154,14 @@ function DraggablePin({
 function MapViewController({
   position,
   focusRequest,
+  focusRevision,
   assetsBounds,
   initialFitReady,
   fitNetworkTrigger,
 }: {
   position: [number, number] | null
   focusRequest: { seq: number; zoom?: number }
+  focusRevision: number
   assetsBounds: ReturnType<typeof latLngBounds> | null
   initialFitReady: boolean
   fitNetworkTrigger: number
@@ -163,17 +172,21 @@ function MapViewController({
   const didInitialFit = useRef(false)
   const lastFitTrigger = useRef(0)
   const lastFocusSeq = useRef(0)
+  const lastFocusRevision = useRef(0)
 
   useEffect(() => {
     if (latitude === undefined || longitude === undefined) return
-    if (focusRequest.seq !== lastFocusSeq.current) {
+    if (focusRevision !== lastFocusRevision.current) {
+      lastFocusRevision.current = focusRevision
+      map.stop().setView([latitude, longitude], 16, { animate: false })
+    } else if (focusRequest.seq !== lastFocusSeq.current) {
       lastFocusSeq.current = focusRequest.seq
       const targetZoom = focusRequest.zoom ?? Math.max(map.getZoom(), 15)
       map.flyTo([latitude, longitude], targetZoom, { animate: true, duration: 0.55 })
     } else {
       map.panTo([latitude, longitude], { animate: false })
     }
-  }, [latitude, longitude, focusRequest.seq, focusRequest.zoom, map])
+  }, [latitude, longitude, focusRequest.seq, focusRequest.zoom, focusRevision, map])
 
   useEffect(() => {
     if (!assetsBounds) return
@@ -193,6 +206,11 @@ function MapViewController({
 export function IncidentLocationPicker({
   position,
   assets = EMPTY_NETWORK.features,
+  deviceLocation,
+  locating,
+  locationError,
+  onLocate,
+  focusRevision = 0,
   onChange,
   onSuggestAddress,
   className = 'h-56',
@@ -204,14 +222,13 @@ export function IncidentLocationPicker({
   const [referenceFeatures, setReferenceFeatures] = useState<AssetFeature[] | null>(null)
   const [focusRequest, setFocusRequest] = useState<{ seq: number; zoom?: number }>({ seq: 0 })
   const [fitNetworkTrigger, setFitNetworkTrigger] = useState(0)
-  const [locating, setLocating] = useState(false)
-  const [geoMessage, setGeoMessage] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
   const topControlsRef = useRef<HTMLDivElement>(null)
   const bottomControlsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    if (assets.length >= 100) return
     let active = true
     void loadOperationalCadLayers().then(
       (layers) => {
@@ -224,7 +241,7 @@ export function IncidentLocationPicker({
     return () => {
       active = false
     }
-  }, [])
+  }, [assets.length])
 
   const networkCollection = useMemo<AssetCollection>(() => {
     const currentCodes = new Set(assets.map(({ properties }) => properties.assetCode || properties.id))
@@ -313,42 +330,11 @@ export function IncidentLocationPicker({
     if (item.suggestedAddress && onSuggestAddress) {
       onSuggestAddress(item.suggestedAddress)
     }
-    setGeoMessage('')
     setSearchFocused(false)
   }
 
-  const handleUseMyLocation = () => {
-    if (!window.isSecureContext) {
-      setGeoMessage('GPS chỉ hoạt động trên localhost hoặc HTTPS. Hãy dùng ô tìm kiếm phía trên.')
-      return
-    }
-    if (!navigator.geolocation) {
-      setGeoMessage('Trình duyệt không hỗ trợ GPS. Hãy dùng ô tìm kiếm phía trên.')
-      return
-    }
-    setLocating(true)
-    setGeoMessage('')
-    navigator.geolocation.getCurrentPosition(
-      (result) => {
-        setLocating(false)
-        onChange([result.coords.latitude, result.coords.longitude])
-        setFocusRequest((prev) => ({ seq: prev.seq + 1, zoom: 16 }))
-      },
-      (err) => {
-        setLocating(false)
-        if (err.code === err.PERMISSION_DENIED) {
-          setGeoMessage('Trình duyệt chưa được cấp quyền vị trí. Hãy tìm công trình hoặc dán tọa độ ở ô phía trên.')
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          setGeoMessage('Thiết bị không trả về vị trí GPS. Hãy dán tọa độ hoặc chấm trực tiếp trên bản đồ.')
-        } else {
-          setGeoMessage('Quá thời gian lấy vị trí GPS. Hãy dùng ô tìm kiếm hoặc chấm trực tiếp trên bản đồ.')
-        }
-      },
-      { enableHighAccuracy: true, timeout: 8000 },
-    )
-  }
-
   const showDropdown = searchFocused && searchQuery.trim().length >= 2
+  const approximateLocation = deviceLocation && deviceLocation.accuracyMeters > LOCATION_ACCURACY_TARGET_METERS
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -376,7 +362,6 @@ export function IncidentLocationPicker({
                 setSearchQuery(pasted.trim())
                 onChange(coords)
                 setFocusRequest((prev) => ({ seq: prev.seq + 1, zoom: 17 }))
-                setGeoMessage('')
                 setSearchFocused(false)
               }
             }}
@@ -388,9 +373,9 @@ export function IncidentLocationPicker({
                 setSearchFocused(false)
               }
             }}
-            placeholder="Tìm công trình hoặc dán tọa độ / link Google Maps"
+            placeholder="Tìm công trình hoặc dán tọa độ, link Google Maps..."
             aria-label="Tìm vị trí sự cố theo công trình hoặc tọa độ"
-            className="field-input h-9 w-full !pl-9 !pr-9 !text-xs"
+            className="field-input h-9 w-full !border-slate-200/90 !bg-white !pl-9 !pr-9 !text-xs shadow-sm"
           />
           {searchQuery && (
             <button
@@ -474,10 +459,12 @@ export function IncidentLocationPicker({
           <MapViewController
             position={position}
             focusRequest={focusRequest}
+            focusRevision={focusRevision}
             assetsBounds={assetsBounds}
-            initialFitReady={showNetwork && referenceFeatures !== null}
+            initialFitReady={showNetwork && (assets.length >= 100 || referenceFeatures !== null)}
             fitNetworkTrigger={fitNetworkTrigger}
           />
+          {deviceLocation && <DeviceLocationLayer fix={deviceLocation} showCenter={false} />}
           <MapResizeController />
         </MapContainer>
 
@@ -531,50 +518,62 @@ export function IncidentLocationPicker({
         {/* Bottom floating bar */}
         <div
           ref={bottomControlsRef}
-          className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[600] flex items-end justify-between gap-2"
+          className="pointer-events-none absolute inset-x-2.5 bottom-2.5 z-[600] flex justify-end"
         >
-          <div className="pointer-events-auto max-w-[65%]">
-            {(geoMessage || tileError) && (
-              <span role="status" className="inline-block rounded-lg border border-amber-200 bg-white/95 px-2.5 py-1 text-[11px] font-medium text-amber-800 shadow-sm backdrop-blur-sm">
-                {geoMessage || 'Một số ô bản đồ nền chưa tải được.'}
-              </span>
-            )}
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="pointer-events-auto flex items-center gap-1">
             {assetsBounds && (
               <button
                 type="button"
                 onClick={() => setFitNetworkTrigger((count) => count + 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50"
-                title="Thu phóng về khu vực mạng lưới hạ tầng"
+                aria-label="Thu phóng toàn mạng lưới"
+                title="Thu phóng toàn mạng lưới"
+                className="inline-flex size-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50"
               >
-                <Maximize2 className="size-3 text-teal-700" />
-                Về mạng lưới
+                <Maximize2 className="size-3.5 text-teal-700" />
               </button>
             )}
             {position && (
               <button
                 type="button"
                 onClick={() => setFocusRequest((prev) => ({ seq: prev.seq + 1, zoom: 16 }))}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50"
+                aria-label="Căn giữa về ghim"
+                title="Căn giữa về ghim"
+                className="inline-flex size-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white/95 text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50"
               >
                 <LocateFixed className="size-3.5 text-teal-700" />
-                Căn giữa
               </button>
             )}
             <button
               type="button"
-              onClick={handleUseMyLocation}
+              onClick={onLocate}
               disabled={locating}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50 disabled:opacity-60"
+              aria-label="Lấy vị trí thiết bị"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200/90 bg-white/95 px-2.5 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition hover:bg-slate-50 disabled:opacity-60"
             >
               <Crosshair className={`size-3.5 text-teal-700 ${locating ? 'animate-spin' : ''}`} />
-              {locating ? 'Đang định vị…' : 'Vị trí GPS'}
+              {locating ? 'Đang định vị…' : 'Vị trí của tôi'}
             </button>
           </div>
         </div>
       </div>
+      {tileError && <p role="status" className="text-[11px] text-amber-700">Nền bản đồ chưa tải đủ.</p>}
+      {(locationError || deviceLocation) && (
+        <div
+          role="status"
+          className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+            locationError || approximateLocation
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-sky-200 bg-sky-50 text-sky-900'
+          }`}
+        >
+          {deviceLocation && (
+            <p>
+              Sai số định vị ~{formatLocationAccuracy(deviceLocation.accuracyMeters)} — kéo ghim nếu cần chỉnh lại.
+            </p>
+          )}
+          {locationError && <p>{locationError}</p>}
+        </div>
+      )}
     </div>
   )
 }

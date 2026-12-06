@@ -7,14 +7,17 @@ function apiUrl(path: string): string {
 
 export class ApiRequestError extends Error {
   readonly status?: number
+  readonly code?: string
 
   constructor(
     message: string,
     status?: number,
+    code?: string,
   ) {
     super(message)
     this.name = 'ApiRequestError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -48,11 +51,12 @@ export async function apiRequest<T>(
     })
 
     if (!response.ok) {
-      const errorBody = await response.json().catch(() => null) as { error?: { message?: string } } | null
+      const errorBody = await response.json().catch(() => null) as { error?: { message?: string; code?: string } } | null
       throw new ApiRequestError(
         errorBody?.error?.message ||
           (response.status === 503 ? 'Dữ liệu trực tuyến chưa sẵn sàng' : `Yêu cầu thất bại (${response.status})`),
         response.status,
+        errorBody?.error?.code,
       )
     }
 

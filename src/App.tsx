@@ -16,9 +16,11 @@ import { readMapExperience, MAP_EXPERIENCE_KEY, type MapExperience } from './uti
 import { GeographicFocusMask } from './components/map/GeographicFocusMask'
 import { GeographicBaseMap } from './components/map/GeographicBaseMap'
 import { GeographicCadOverlay } from './components/map/GeographicCadOverlay'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  BookOpen,
+  Compass,
   Droplets,
   Factory,
   Gauge,
@@ -129,16 +131,6 @@ const CAD_BASE_LAYER_KEY = '__baseCadLayer'
 const CAD_HTCN_CONTEXT_LAYER_KEY = '__htcnPmvContext'
 const CAD_CURATED_MAIN_WORKS_LAYER_KEY = '__curatedMainWorks'
 const CAD_LAYOUT_ARTIFACT_LAYER_KEY = '__layoutArtifacts'
-
-const ASSET_LAYER_KEYS: LayerKey[] = [
-  'waterPlant',
-  'rawWaterLakes',
-  'pipelines',
-  'canals',
-  'supplyZones',
-  'boundaries',
-  'labels',
-]
 
 const MAP_ASSET_LAYER_ORDER: LayerKey[] = [
   'boundaries',
@@ -254,6 +246,7 @@ interface DashboardCardsProps {
   cadVectorData: CadVectorData | null
   curatedMainWorks: CuratedMainWork[]
   cadVectorViewPreset: CadVectorViewPresetKey
+  onQuickJump?: (group: 'all' | 'waterPlant' | 'rawWaterLakes' | 'pipelines' | 'needInspection' | 'openIncidents') => void
 }
 
 interface IncidentListProps {
@@ -299,6 +292,8 @@ interface MapPanelProps {
   flyToRequest: FlyToRequest | null
   onFlyHandled: () => void
   mapVersion: number
+  fitNetworkVersion: number
+  onFitNetwork: () => void
   viewportLoading: boolean
   viewportTruncated: boolean
   viewportError: string | null
@@ -741,17 +736,6 @@ function calculateCadVectorTotalLineLength(data: CadVectorData | null): number {
     []
 
   return lineFeatures.reduce((sum, feature) => sum + calculateCadVectorLineLength(feature), 0)
-}
-
-function getFirstFeatureId(data: LayerDataState): string | null {
-  for (const layerKey of [...ASSET_LAYER_KEYS, 'incidents'] as LayerKey[]) {
-    const feature = data[layerKey].features[0]
-    if (feature) {
-      return feature.properties.id
-    }
-  }
-
-  return null
 }
 
 function loadCadAssetsFromStorage(): CadBlueprintAsset[] {
@@ -1237,12 +1221,12 @@ function MapFlyController({ request, onHandled }: { request: FlyToRequest | null
   return null
 }
 
-function MapDataBoundsController({ data }: { data: LayerDataState }) {
+function MapDataBoundsController({ data, fitVersion = 0 }: { data: LayerDataState; fitVersion?: number }) {
   const map = useMap()
-  const fitted = useRef(false)
+  const lastFitVersion = useRef(-1)
 
   useEffect(() => {
-    if (fitted.current) return
+    if (lastFitVersion.current === fitVersion) return
     const bounds = flattenLayerData(data)
       .map(({ feature }) => getFeatureBounds(feature))
       .filter((item): item is [[number, number], [number, number]] => Boolean(item))
@@ -1261,10 +1245,10 @@ function MapDataBoundsController({ data }: { data: LayerDataState }) {
         [minLat, minLng],
         [maxLat, maxLng],
       ],
-      { padding: [36, 36], maxZoom: 15, animate: false },
+      { padding: [36, 36], maxZoom: 15, animate: fitVersion > 0 },
     )
-    fitted.current = true
-  }, [data, map])
+    lastFitVersion.current = fitVersion
+  }, [data, fitVersion, map])
 
   return null
 }
@@ -1394,7 +1378,7 @@ function RenderFeatureLayer({
   )
 }
 
-function WebGISMapPanel({
+const WebGISMapPanel = memo(function WebGISMapPanel({
   data,
   visibleLayers,
   selectedFeatureId,
@@ -1404,6 +1388,8 @@ function WebGISMapPanel({
   flyToRequest,
   onFlyHandled,
   mapVersion,
+  fitNetworkVersion,
+  onFitNetwork,
   viewportLoading,
   viewportTruncated,
   viewportError,
@@ -1416,6 +1402,7 @@ function WebGISMapPanel({
   onOpenSettings,
 }: MapPanelProps) {
   const [referenceFeatures, setReferenceFeatures] = useState<AssetFeature[]>([])
+  const [showLegend, setShowLegend] = useState(false)
   const onReferenceLoaded = useCallback((features: AssetFeature[]) => setReferenceFeatures(features), [])
   const focusFeatures = useMemo(() => geographicCadVisible
     ? [...projectFeatures, ...referenceFeatures] : projectFeatures,
@@ -1433,27 +1420,98 @@ function WebGISMapPanel({
     }),
     [data],
   )
+  const legendLayers: LayerKey[] = [
+    'incidents',
+    'waterPlant',
+    'rawWaterLakes',
+    'pipelines',
+    'canals',
+    'supplyZones',
+  ]
 
   return (
     <div className="panel relative h-full min-h-[280px] sm:min-h-0 overflow-hidden">
-      <div className="absolute bottom-8 left-3 z-[800] flex max-w-[calc(100%-4rem)] flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            const targetId = selectedFeatureId ?? getFirstFeatureId(data)
-            if (targetId) {
-              onZoomToFeature(targetId)
-            }
-          }}
-          className="ghost-btn h-9 px-3"
-        >
-          <LocateFixed className="mr-2 size-4" />
-          Zoom tới đối tượng
-        </button>
-        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700">
-          <input type="checkbox" className="accent-water-600" checked={geographicCadVisible} onChange={(event) => onGeographicCadVisibleChange(event.target.checked)} />
-          CAD đối chiếu
-        </label>
+      <div className="absolute bottom-8 left-3 z-[800] flex max-w-[calc(100%-4rem)] flex-col items-start gap-2">
+        {showLegend && (
+          <div className="w-60 rounded-xl border border-slate-200/95 bg-white/95 p-3 shadow-lg backdrop-blur-sm">
+            <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">Chú giải ký hiệu</span>
+              <button
+                type="button"
+                onClick={() => setShowLegend(false)}
+                aria-label="Đóng chú giải"
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+            <ul className="space-y-1.5 text-xs">
+              {legendLayers.map((key) => (
+                <li key={key} className="flex items-center justify-between gap-2 text-slate-700">
+                  <span className="flex items-center gap-2 font-medium">
+                    <span
+                      className={`size-2.5 shrink-0 rounded-full ${key === 'incidents' ? 'ring-2 ring-rose-200' : ''}`}
+                      style={{ backgroundColor: LAYER_COLORS[key] }}
+                    />
+                    {LAYER_LABELS[key]}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-slate-500">
+                    {layerData[key].length}
+                  </span>
+                </li>
+              ))}
+              {geographicCadVisible && (
+                <li className="flex items-center gap-2 border-t border-slate-100 pt-1.5 font-medium text-amber-800">
+                  <span className="h-0.5 w-3.5 shrink-0 border-t-2 border-dashed border-amber-500" />
+                  Lớp CAD đối chiếu
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onFitNetwork}
+            title="Thu phóng bao quát toàn bộ mạng lưới cấp nước"
+            className="ghost-btn h-9 border-slate-200/95 bg-white/95 px-3 text-xs font-semibold shadow-sm backdrop-blur-sm"
+          >
+            <Compass className="mr-1.5 size-3.5 text-water-700" />
+            Toàn mạng lưới
+          </button>
+          {selectedFeatureId && (
+            <button
+              type="button"
+              onClick={() => onZoomToFeature(selectedFeatureId)}
+              title="Phóng tới đối tượng đang chọn"
+              className="ghost-btn h-9 border-water-200 bg-water-50/95 px-3 text-xs font-semibold text-water-900 shadow-sm backdrop-blur-sm"
+            >
+              <LocateFixed className="mr-1.5 size-3.5 text-water-700" />
+              Tới đang chọn
+            </button>
+          )}
+          <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/95 bg-white/95 px-3 text-xs font-semibold text-slate-700 shadow-sm backdrop-blur-sm hover:bg-slate-50">
+            <input
+              type="checkbox"
+              className="accent-water-600"
+              checked={geographicCadVisible}
+              onChange={(event) => onGeographicCadVisibleChange(event.target.checked)}
+            />
+            CAD đối chiếu
+          </label>
+          <button
+            type="button"
+            aria-pressed={showLegend}
+            onClick={() => setShowLegend((value) => !value)}
+            className={`ghost-btn h-9 px-2.5 text-xs font-semibold shadow-sm backdrop-blur-sm ${
+              showLegend ? 'border-water-300 bg-water-50 text-water-900' : 'border-slate-200/95 bg-white/95'
+            }`}
+          >
+            <BookOpen className="mr-1.5 size-3.5 text-slate-600" />
+            Chú giải
+          </button>
+        </div>
       </div>
 
       {(viewportLoading || viewportTruncated) && (
@@ -1499,17 +1557,21 @@ function WebGISMapPanel({
           <Marker position={selectedPoint} icon={SELECTED_POINT_ICON} interactive={false} zIndexOffset={900} />
         )}
 
-        <MapDataBoundsController data={data} />
+        <MapDataBoundsController data={data} fitVersion={fitNetworkVersion} />
         <MapViewportController onViewportChange={onViewportChange} />
         <MapFlyController request={flyToRequest} onHandled={onFlyHandled} />
         <MapResizeController />
       </MapContainer>
     </div>
   )
-}
+})
 
-function DashboardCards({ data, mapMode, cadVectorData, curatedMainWorks, cadVectorViewPreset }: DashboardCardsProps) {
+function DashboardCards({ data, mapMode, cadVectorData, curatedMainWorks, cadVectorViewPreset, onQuickJump }: DashboardCardsProps) {
   const stats = useMemo(() => computeDashboardStats(data), [data])
+  const openIncidentTotal = useMemo(
+    () => data.incidents.features.filter((item) => item.properties.status !== 'resolved').length,
+    [data.incidents.features],
+  )
 
   if (mapMode === 'cadVector' && cadVectorData?.hasCadVectorData) {
     const features = cadVectorData.entities?.features ?? []
@@ -1610,56 +1672,86 @@ function DashboardCards({ data, mapMode, cadVectorData, curatedMainWorks, cadVec
 
   const cards = [
     {
-      label: 'Tổng số đối tượng',
-      value: stats.totalObjects,
+      key: 'all' as const,
+      label: 'Toàn mạng lưới',
+      value: stats.totalObjects.toLocaleString('vi-VN'),
+      hint: 'Thu phóng toàn vùng',
       icon: ListChecks,
-      accent: 'text-sky-700',
+      dotClass: 'bg-sky-500',
+      toneClass: 'hover:border-sky-300 hover:bg-sky-50/50',
     },
     {
-      label: 'Số nhà máy nước',
+      key: 'waterPlant' as const,
+      label: 'Nhà máy nước',
       value: stats.waterPlants,
+      hint: 'Bấm để định vị',
       icon: Factory,
-      accent: 'text-indigo-700',
+      dotClass: 'bg-orange-500',
+      toneClass: 'hover:border-orange-300 hover:bg-orange-50/50',
     },
     {
-      label: 'Số hồ chứa nước thô',
+      key: 'rawWaterLakes' as const,
+      label: 'Hồ nước thô',
       value: stats.rawWaterLakes,
+      hint: 'Bấm để định vị',
       icon: Waves,
-      accent: 'text-cyan-700',
+      dotClass: 'bg-violet-500',
+      toneClass: 'hover:border-violet-300 hover:bg-violet-50/50',
     },
     {
-      label: 'Số tuyến ống/kênh',
-      value: stats.pipelineAndCanals,
+      key: 'pipelines' as const,
+      label: 'Tuyến ống & kênh',
+      value: `${stats.pipelineLengthKm.toFixed(1)} km`,
+      hint: `${stats.pipelineAndCanals} tuyến`,
       icon: Route,
-      accent: 'text-emerald-700',
+      dotClass: 'bg-blue-600',
+      toneClass: 'hover:border-blue-300 hover:bg-blue-50/50',
     },
     {
-      label: 'Điểm cần kiểm tra',
+      key: 'needInspection' as const,
+      label: 'Cần kiểm tra',
       value: stats.needInspection,
-      icon: AlertTriangle,
-      accent: 'text-orange-700',
+      hint: 'Lọc điểm cần rà soát',
+      icon: Gauge,
+      dotClass: 'bg-amber-500',
+      toneClass: 'hover:border-amber-300 hover:bg-amber-50/50',
     },
     {
-      label: 'Tổng chiều dài ống',
-      value: `${stats.pipelineLengthKm.toFixed(2)} km`,
-      icon: Gauge,
-      accent: 'text-water-700',
+      key: 'openIncidents' as const,
+      label: 'Sự cố đang mở',
+      value: openIncidentTotal,
+      hint: openIncidentTotal > 0 ? 'Bấm tới điểm sự cố' : 'Hệ thống ổn định',
+      icon: AlertTriangle,
+      dotClass: openIncidentTotal > 0 ? 'bg-rose-600 animate-pulse' : 'bg-emerald-500',
+      toneClass: openIncidentTotal > 0
+        ? 'border-rose-200/90 bg-rose-50/45 hover:border-rose-300 hover:bg-rose-50/80'
+        : 'hover:border-emerald-300 hover:bg-emerald-50/50',
     },
   ]
 
   return (
-    <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+    <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" aria-label="Chỉ số nhanh mạng lưới">
       {cards.map((card) => {
         const Icon = card.icon
-
         return (
-          <article key={card.label} className="panel p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</p>
-              <Icon className="size-4 text-slate-500" />
+          <button
+            key={card.key}
+            type="button"
+            onClick={() => onQuickJump?.(card.key)}
+            title={`${card.label} — ${card.hint}`}
+            className={`panel flex items-center justify-between gap-2.5 px-3 py-2 text-left transition ${card.toneClass}`}
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 truncate text-[11px] font-semibold text-slate-500">
+                <span className={`size-2 shrink-0 rounded-full ${card.dotClass}`} />
+                <span className="truncate">{card.label}</span>
+              </p>
+              <p className="mt-0.5 text-base font-extrabold leading-tight text-slate-900">{card.value}</p>
             </div>
-            <p className="text-xl font-bold text-slate-800">{card.value}</p>
-          </article>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100/90 text-slate-600">
+              <Icon className="size-4" />
+            </span>
+          </button>
         )
       })}
     </section>
@@ -1908,8 +2000,10 @@ function WebGISDashboardPage() {
   const [cadVectorLoading, setCadVectorLoading] = useState(true)
   const [cadVectorVisibleLayers, setCadVectorVisibleLayers] = useState<Record<string, boolean>>({})
   const [cadVectorTypeFilter, setCadVectorTypeFilter] = useState<CadVectorType | 'all'>('all')
-  const [cadVectorViewPreset, setCadVectorViewPreset] = useState<CadVectorViewPresetKey>('overview')
-  const [cadVectorFitVersion, setCadVectorFitVersion] = useState(0)
+    const [cadVectorViewPreset, setCadVectorViewPreset] = useState<CadVectorViewPresetKey>('overview')
+    const [cadVectorFitVersion, setCadVectorFitVersion] = useState(0)
+    const [fitNetworkVersion, setFitNetworkVersion] = useState(0)
+    const quickJumpCursor = useRef<Record<string, number>>({})
   const [cadVectorLabelOptions, setCadVectorLabelOptions] =
     useState<CadLabelVisibilityOptions>(DEFAULT_CAD_LABEL_OPTIONS)
   const [selectedCadVectorFeature, setSelectedCadVectorFeature] = useState<CadVectorFeature | null>(null)
@@ -2078,10 +2172,15 @@ function WebGISDashboardPage() {
     })
   }, [enqueueToast, incidentRealtimeEvent, incidents, isDispatchRole, user?.id])
 
+  // All 1,846 project assets are already loaded in memory (bootstrap limit = 2500).
+  // Skip redundant per-pan/zoom viewport refetches & full GeoJSON rebuilds unless the dataset is actually truncated.
+  const needsViewportStreaming = dataSource?.mode === 'api' && assets.length >= 2400
+
   const handleViewportChange = useCallback((
     bbox: [number, number, number, number],
     zoom: number,
   ) => {
+    if (!needsViewportStreaming) return
     const requestId = ++viewportRequest.current
     setViewportLoading(true)
     setViewportError(null)
@@ -2099,7 +2198,7 @@ function WebGISDashboardPage() {
       .finally(() => {
         if (requestId === viewportRequest.current) setViewportLoading(false)
       })
-  }, [loadAssetsForViewport])
+  }, [loadAssetsForViewport, needsViewportStreaming])
 
   useEffect(() => {
     if (mapMode !== 'cadVector' || viewMode !== 'map' || cadVectorData) return
@@ -2167,6 +2266,8 @@ function WebGISDashboardPage() {
     [cadVectorData],
   )
   const [expandedCadVectorGroups, setExpandedCadVectorGroups] = useState<Record<string, boolean>>({})
+
+  const cachedSearchItems = useMemo(() => (data ? buildSearchItems(data) : []), [data])
 
   const searchResults = useMemo<TopbarSearchResult[]>(() => {
     if (!searchQuery.trim()) {
@@ -2244,9 +2345,7 @@ function WebGISDashboardPage() {
       return []
     }
 
-    const items = buildSearchItems(data)
-
-    return items
+    return cachedSearchItems
       .filter((item) => item.keywords.some((keyword) => keyword.includes(lowerSearch)))
       .slice(0, 8)
       .map((item) => ({
@@ -2254,7 +2353,7 @@ function WebGISDashboardPage() {
         label: item.label,
         meta: `${LAYER_LABELS[item.layerKey]} - ${item.id}`,
       }))
-  }, [cadAssets, cadVectorDisplayData, data, mapMode, searchQuery])
+  }, [cachedSearchItems, cadAssets, cadVectorDisplayData, data, mapMode, searchQuery])
 
   const handleSelectFeatureOnMap = (featureId: string, clickedPoint?: [number, number]) => {
     if (!data) return
@@ -2659,6 +2758,86 @@ function WebGISDashboardPage() {
     setSelectedCadAssetId(assetId)
   }
 
+  const handleQuickReportIncident = () => {
+    if (viewMode === 'map' && mapMode === 'cadVector' && selectedCadVectorFeature) {
+      void openIncidentForm({ kind: 'cadVector', feature: selectedCadVectorFeature })
+      return
+    }
+    if (viewMode === 'map' && mapMode === 'cadImage' && selectedCadAsset) {
+      void openIncidentForm({ kind: 'cadImage', asset: selectedCadAsset })
+      return
+    }
+    if (viewMode === 'map' && mapMode === 'osm' && selectedFeature && selectedFeature.properties.type !== 'incident') {
+      void openIncidentForm({ kind: 'asset', feature: selectedFeature as AssetFeature })
+      return
+    }
+    void openIncidentForm()
+  }
+
+  const handleQuickJump = (
+    group: 'all' | 'waterPlant' | 'rawWaterLakes' | 'pipelines' | 'needInspection' | 'openIncidents',
+  ) => {
+    if (!data) return
+    setViewMode('map')
+    setMapMode('osm')
+
+    if (group === 'all') {
+      setStatusFilter('all')
+      setFitNetworkVersion((value) => value + 1)
+      return
+    }
+
+    if (group === 'needInspection') {
+      setStatusFilter((current) => (current === 'need_inspection' ? 'all' : 'need_inspection'))
+      const inspectionItems = assets.filter((item) => item.properties.status === 'need_inspection')
+      if (inspectionItems.length > 0) {
+        const index = (quickJumpCursor.current[group] ?? 0) % inspectionItems.length
+        quickJumpCursor.current[group] = index + 1
+        const target = inspectionItems[index]
+        if (target) handleFocusFeature(target.properties.id)
+      }
+      return
+    }
+
+    if (group === 'openIncidents') {
+      setUiState((prev) => ({
+        ...prev,
+        visibleLayers: { ...prev.visibleLayers, incidents: true },
+      }))
+      const openItems = data.incidents.features.filter((item) => item.properties.status !== 'resolved')
+      const pool = openItems.length > 0 ? openItems : data.incidents.features
+      if (pool.length > 0) {
+        const index = (quickJumpCursor.current[group] ?? 0) % pool.length
+        quickJumpCursor.current[group] = index + 1
+        const target = pool[index]
+        if (target) handleFocusFeature(target.properties.id)
+      }
+      return
+    }
+
+    const layerKeysToEnable: LayerKey[] =
+      group === 'pipelines' ? ['pipelines', 'canals'] : [group]
+    setUiState((prev) => ({
+      ...prev,
+      visibleLayers: {
+        ...prev.visibleLayers,
+        ...Object.fromEntries(layerKeysToEnable.map((key) => [key, true])),
+      },
+    }))
+    setStatusFilter('all')
+
+    const candidates =
+      group === 'pipelines'
+        ? [...data.pipelines.features, ...data.canals.features]
+        : data[group].features
+    if (candidates.length > 0) {
+      const index = (quickJumpCursor.current[group] ?? 0) % candidates.length
+      quickJumpCursor.current[group] = index + 1
+      const target = candidates[index]
+      if (target) handleFocusFeature(target.properties.id)
+    }
+  }
+
   if (loading) {
     return <WorkspaceBootstrapState />
   }
@@ -2684,8 +2863,8 @@ function WebGISDashboardPage() {
         hasUrgentIncident={hasUrgentIncident}
         userEmail={user?.email}
         role={authConfigured ? profile?.role : 'guest'}
-        onAddAsset={authConfigured && isDispatchRole ? () => setShowCreateAsset(true) : undefined}
-        onReportIncident={profile?.role === 'technician' ? () => { void openIncidentForm() } : undefined}
+        onAddAsset={isDispatchRole ? () => setShowCreateAsset(true) : undefined}
+        onReportIncident={handleQuickReportIncident}
         onSignOut={authConfigured ? () => { void signOut() } : undefined}
       />
 
@@ -2746,20 +2925,16 @@ function WebGISDashboardPage() {
           cadTypeFilters={CAD_VECTOR_TYPE_FILTERS}
         />}
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
           {viewMode === 'map' && mapMode !== 'cadVector' && (
-            <details className="panel px-4 py-2">
-              <summary className="cursor-pointer text-sm font-semibold text-slate-600">Thống kê hạ tầng</summary>
-              <div className="mt-3">
             <DashboardCards
               data={data}
               mapMode={mapMode}
               cadVectorData={cadVectorDisplayData}
               curatedMainWorks={resolvedCuratedMainWorks}
               cadVectorViewPreset={cadVectorViewPreset}
+              onQuickJump={handleQuickJump}
             />
-              </div>
-            </details>
           )}
 
           <div className={`relative grid min-h-0 flex-1 grid-cols-1 gap-3 ${viewMode === 'map' ? 'map-workspace' : ''}`}>
@@ -2841,6 +3016,8 @@ function WebGISDashboardPage() {
                 flyToRequest={flyToRequest}
                 onFlyHandled={() => setFlyToRequest(null)}
                 mapVersion={0}
+                fitNetworkVersion={fitNetworkVersion}
+                onFitNetwork={() => setFitNetworkVersion((value) => value + 1)}
                 viewportLoading={viewportLoading}
                 viewportTruncated={viewportAssets?.truncated === true}
                 viewportError={viewportError}
@@ -3036,7 +3213,7 @@ function WebGISDashboardPage() {
 }
 
 function App() {
-  const { configured, loading, user, profileError, signOut } = useAuth()
+  const { configured, loading, user, profileError, retryProfile, signOut } = useAuth()
   const atLogin = /^\/login\/?$/.test(window.location.pathname)
 
   useEffect(() => {
@@ -3058,15 +3235,26 @@ function App() {
 
   if ((configured || atLogin) && !user) return <LoginPage />
   if (configured && profileError) {
+    let title = 'Không tải được quyền truy cập'
+    if (profileError.code === 'USER_NOT_PROVISIONED') title = 'Tài khoản chưa được cấp quyền'
+    if (profileError.status === 401) title = 'Cần đăng nhập lại'
+
     return (
       <main className="flex h-full items-center justify-center bg-slate-950 p-4 text-white">
         <section className="w-full max-w-md rounded-2xl border border-white/10 bg-white/10 p-6 text-center">
           <AlertTriangle className="mx-auto mb-3 size-8 text-amber-300" />
-          <h1 className="text-lg font-bold">Tài khoản chưa được cấp quyền</h1>
-          <p className="mt-2 text-sm text-slate-300">{profileError}</p>
-          <button type="button" className="ghost-btn mt-5 bg-white text-slate-800" onClick={() => { void signOut() }}>
-            Đăng xuất
-          </button>
+          <h1 className="text-lg font-bold">{title}</h1>
+          <p className="mt-2 text-sm text-slate-300">{profileError.message}</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            {profileError.status !== 401 && (
+              <button type="button" className="ghost-btn bg-white text-slate-800" onClick={retryProfile}>
+                Kiểm tra lại
+              </button>
+            )}
+            <button type="button" className="ghost-btn bg-white text-slate-800" onClick={() => { void signOut() }}>
+              Đăng xuất
+            </button>
+          </div>
         </section>
       </main>
     )

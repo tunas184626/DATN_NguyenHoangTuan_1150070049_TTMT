@@ -4,6 +4,16 @@ Hệ thống React + TypeScript + Leaflet, kèm REST API Node.js/Express và Pos
 
 Báo cáo tiến độ đến **25/10/2026**: [Word/PDF, nội dung báo cáo tuần và minh chứng](docs/progress/2026-10-25/README.md). Đây là mốc tiến độ; các phần chưa nghiệm thu thực tế được ghi rõ trong báo cáo.
 
+## Chạy local sau khi kéo code
+
+Mở Docker Desktop, rồi chạy ở thư mục gốc với Node.js 22.12 trở lên và Git LFS đã cài:
+
+```powershell
+npm.cmd run dev:local
+```
+
+Lệnh cài dependency nếu thiếu, khởi động PostGIS, chạy migration và nạp dữ liệu bản đồ. Frontend và backend dùng cùng project Supabase; PostGIS local tự tạo quyền cho tài khoản quản trị đã cấu hình. Mở [trang đăng nhập](http://localhost:5173/login) và dùng tài khoản hiện có. Dừng bằng `Ctrl+C`.
+
 ## Chạy frontend
 
 ```powershell
@@ -25,6 +35,10 @@ Khởi tạo nạp trang đầu cho cả 8 loại tài sản API, gồm hồ nư
 
 Ứng dụng mở mặc định ở bản đồ địa lý. Chọn **Đường phố** (OpenStreetMap) hoặc **Vệ tinh** (Esri World Imagery) ở góc phải; **Google Maps ↗** mở đúng khu vực đang xem trong tab mới. Các nền trực tuyến cần Internet. Google Maps nhúng trực tiếp cần API key và bật billing theo [hướng dẫn Google](https://developers.google.com/maps/documentation/javascript/get-api-key); bản đồ hiện tại hoạt động với Leaflet và không cần Google key.
 
+Bấm **Vị trí của tôi** để xem vị trí thiết bị và vòng sai số trên bản đồ địa lý. Trong phiếu sự cố, **Vị trí thiết bị** điền tọa độ WGS84 để người dùng kiểm tra và xác nhận. Phiếu lưu bán kính sai số và thời điểm lấy vị trí. Nếu dời ghim hoặc sửa tọa độ, phiếu bỏ thông tin định vị thiết bị của điểm cũ. Trình duyệt cần được cấp quyền vị trí trên `localhost` hoặc HTTPS.
+
+Phiếu sự cố tự điền số nhà, tên đường hoặc khu vực khi có vị trí ghim. Có thể sửa trực tiếp hoặc bổ sung mốc hiện trường. Nếu đã sửa tay, dùng **Tra lại địa chỉ** khi muốn lấy kết quả mới theo ghim. [Dữ liệu OpenStreetMap](https://www.openstreetmap.org/copyright)
+
 Trong chế độ CAD, **Xem khu vực xung quanh** chuyển sang bản đồ địa lý và bật **CAD đối chiếu**. Lớp này dùng bản xuất WGS84 đã có của các đối tượng nghiệp vụ model-space, vẽ nét vàng đứt để phân biệt với tài sản API. Khi đối tượng CAD đang chọn có tọa độ xác minh được, bản đồ đến vị trí đó; nếu chưa có, bản đồ bao quát lớp CAD đối chiếu. Khung/layout và tọa độ ảnh không ghép trực tiếp lên bản đồ địa lý. Lớp đối chiếu không cộng vào thống kê máy chủ và không thay thế tài sản đang quản lý.
 
 Khởi tạo gọi đồng thời tài sản/sự cố API, chỉ tải CAD dự phòng khi API tài sản lỗi và chỉ dùng demo nếu các nguồn CAD cũng không sẵn sàng. File CAD web khoảng 21 MB chỉ tải khi mở chế độ CAD; file thô khoảng 119 MB không tự tải khi thiếu bản web. Các lượt khởi tạo trùng nhau dùng chung yêu cầu đang chạy. SVG phục vụ in chỉ dựng khi xuất PDF hoặc mở hộp thoại in.
@@ -33,7 +47,7 @@ Khởi tạo gọi đồng thời tài sản/sự cố API, chỉ tải CAD dự
 
 Nút **Thiết lập** nằm trong thanh công cụ của bản đồ địa lý. **Focus bản đồ** giữ rõ vùng mạng lưới/công trình theo tọa độ dữ liệu và làm mờ nhẹ phần địa lý bên ngoài; lớp tài sản, marker và nút thao tác nằm trên lớp hiệu ứng. **Bình thường** bỏ lớp blur. Thay đổi này chỉ điều chỉnh phần nền của bản đồ; camera, nguồn bản đồ, sidebar và các bảng không tự thay đổi. Lựa chọn được lưu trong trình duyệt và vùng rõ cập nhật theo kéo/zoom. Khi bật CAD đối chiếu, vùng CAD WGS84 cũng được tính vào khu vực giữ rõ.
 
-Phiếu sự cố gồm hai bước **Vị trí & phân loại** và **Hồ sơ tiếp nhận**; yêu cầu vị trí hợp lệ, xác nhận điểm, mốc hiện trường, mô tả và thời điểm phát hiện. Hồ sơ lưu thêm kênh tiếp nhận, ảnh hưởng cấp nước, biện pháp ban đầu và thông tin đối tượng nguồn. Hạn SLA dùng thời điểm thực tế và chính sách máy chủ; bản lưu local chưa có SLA/phân công chính thức. Sau khi lưu, bản đồ mở đúng sự cố với chấm đỏ lan tỏa; đã xử lý thì ký hiệu đứng yên. Hiệu ứng không biểu diễn khoảng cách ảnh hưởng và tôn trọng chế độ giảm chuyển động của hệ thống.
+Phiếu sự cố hiển thị các dòng bắt buộc bằng màu đỏ. Thời điểm phát hiện mặc định là thời điểm mở phiếu và có thể sửa trong **Thêm thông tin và ảnh**. Mục này cũng chứa kênh tiếp nhận, ảnh hưởng cấp nước, biện pháp ban đầu, ảnh và tài sản liên quan. **Tạo mẫu ngẫu nhiên** thay nội dung và vị trí bằng một tình huống mẫu. Khi bấm **Lưu sự cố demo**, tên hồ sơ có tiền tố `[DEMO]`. Hạn SLA dùng thời điểm thực tế và chính sách máy chủ; bản lưu local chưa có SLA/phân công chính thức. Sau khi lưu, bản đồ mở đúng sự cố với chấm đỏ lan tỏa; đã xử lý thì ký hiệu đứng yên. Hiệu ứng không biểu diễn khoảng cách ảnh hưởng và tôn trọng chế độ giảm chuyển động của hệ thống.
 
 Trong **Quản lý**, tab **Hàng đợi công việc** lọc phía server theo chờ phân công, quá hạn SLA, ưu tiên cao hoặc đang xử lý. Chọn một hồ sơ để phân công, ghi nhật ký, bắt đầu hoặc hoàn tất ngay tại màn quản lý. Bắt đầu xử lý trên server cần người phụ trách; hoàn tất cần kết quả khắc phục; mở lại cần lý do. Khi có xung đột phiên bản, **Tải lại hồ sơ** lấy dữ liệu mới và giữ phần ghi chú đang soạn. Tab tài sản có các bộ lọc cần kiểm tra/bảo trì/chờ bổ sung, cập nhật hồ sơ và báo sự cố đúng tài sản.
 
@@ -104,10 +118,11 @@ Không commit `.env`, password database hoặc Supabase secret/service-role key.
    ```
 
    Seed nhập 1.846 đối tượng CAD WGS84, gồm nhà máy nước, hồ nước thô, tuyến ống, kênh/thủy lợi, khu vực cấp nước và ranh giới. Các đối tượng mới được đánh dấu `pending_data` cho tới khi nghiệm thu nghiệp vụ.
-5. Tạo user tại Supabase Authentication, lấy UUID rồi cấp vai trò:
+5. Tạo tài khoản trong Supabase Authentication, sao chép **User UID** và [cấp vai trò trong database backend đang dùng](docs/BACKEND_SETUP.md#supabase-auth).
 
    ```powershell
-   npm --prefix backend run user:bootstrap -- --user=<UUID> --name="Tên người dùng" --role=admin
+   $adminUid = (Read-Host 'Dan User UID cua tai khoan admin').Trim()
+   npm.cmd --prefix backend run user:bootstrap -- "--user=$adminUid" "--name=Quan tri vien" "--role=admin"
    ```
 
 Ảnh sự cố được lưu trong bucket private `incident-attachments`, giới hạn 8 MB và chỉ nhận JPG/PNG/WebP. Backend tự tạo bucket ở lần upload đầu tiên và trả URL ký tạm thời, không công khai object URL.

@@ -18,6 +18,7 @@ const schema = z
     SUPABASE_JWT_AUDIENCE: z.string().default('authenticated'),
     SUPABASE_SECRET_KEY: z.string().trim().optional(),
     SUPABASE_STORAGE_BUCKET: z.string().trim().min(3).max(63).default('incident-attachments'),
+    GEOCODING_URL: z.url({ protocol: /^https?$/ }).default('https://photon.komoot.io/reverse'),
   })
   .superRefine((value, context) => {
     if (value.AUTH_MODE === 'supabase' && !value.SUPABASE_URL) {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { AuthContext, type AuthContextValue } from './AuthContext'
 import { getSupabaseClient, isAuthConfigured } from '../services/supabaseClient'
-import { apiRequest } from '../services/apiClient'
+import { ApiRequestError, apiRequest } from '../services/apiClient'
 
 type Profile = NonNullable<AuthContextValue['profile']>
 const localProfile: Profile = { displayName: 'Local Admin', role: 'admin' }
@@ -10,10 +10,12 @@ const localProfile: Profile = { displayName: 'Local Admin', role: 'admin' }
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(isAuthConfigured)
+  const [profileAttempt, setProfileAttempt] = useState(0)
   const [profileResult, setProfileResult] = useState<{
     user: User
+    attempt: number
     profile: Profile | null
-    error: string | null
+    error: ApiRequestError | null
   } | null>(null)
 
   useEffect(() => {
@@ -55,19 +57,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController()
     void apiRequest<{ profile: Profile }>('/auth/me', { method: 'GET', signal: controller.signal })
       .then((response) => {
-        if (active) setProfileResult({ user, profile: response.profile, error: null })
+        if (active) setProfileResult({ user, attempt: profileAttempt, profile: response.profile, error: null })
       })
       .catch((reason) => {
         if (!active) return
-        setProfileResult({ user, profile: null, error: reason instanceof Error ? reason.message : 'Tài khoản chưa được cấp quyền' })
+        const error = reason instanceof ApiRequestError
+          ? reason
+          : new ApiRequestError('Không tải được hồ sơ từ API. Kiểm tra backend rồi thử lại.')
+        setProfileResult({ user, attempt: profileAttempt, profile: null, error })
       })
     return () => {
       active = false
       controller.abort()
     }
-  }, [user])
+  }, [user, profileAttempt])
 
-  const currentProfile = profileResult?.user === user ? profileResult : null
+  const currentProfile = profileResult?.user === user && profileResult.attempt === profileAttempt ? profileResult : null
   const profileLoading = Boolean(user && !currentProfile)
   const profile = isAuthConfigured ? currentProfile?.profile ?? null : localProfile
   const profileError = currentProfile?.error ?? null
@@ -78,6 +83,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user,
     profile,
     profileError,
+    retryProfile() {
+      setProfileAttempt((attempt) => attempt + 1)
+    },
     async signIn(email: string, password: string) {
       const client = await getSupabaseClient()
       if (!client) throw new Error('Đăng nhập chưa được cấu hình')

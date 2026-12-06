@@ -135,13 +135,20 @@ export interface IncidentIntake {
   initialResponse: string
   detectedAt: string
   locationConfirmed: true
+  deviceLocation?: DeviceLocationMetadata
+  addressSource?: 'openstreetmap'
+}
+
+export interface DeviceLocationMetadata {
+  accuracyMeters: number
+  capturedAt: string
 }
 
 export interface IncidentOrigin {
   kind: 'asset' | 'cadVector' | 'cadImage'
   featureId: string
   featureName: string
-  coordinateMethod: 'wgs84' | 'cad_reprojected' | 'manual'
+  coordinateMethod: 'wgs84' | 'cad_reprojected' | 'manual' | 'device'
   sourceCrs?: string
   cadPosition?: [number, number]
 }

@@ -147,6 +147,7 @@
 
 .workspace-topbar__tab,
 .workspace-topbar__action,
+.workspace-topbar__secondary-action,
 .workspace-topbar__sign-in,
 .workspace-topbar__sign-out {
   display: inline-flex;
@@ -381,13 +382,37 @@
   padding-left: 10px;
 }
 
+.workspace-topbar__secondary-action {
+  border: 1px solid var(--bar-line);
+  background: var(--bar-field);
+  color: var(--bar-ink);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.workspace-topbar__secondary-action:hover {
+  border-color: var(--bar-accent);
+  background: var(--bar-tint);
+  color: var(--bar-accent);
+}
+
 .workspace-topbar__action {
   background: var(--bar-accent);
   color: #fff;
+  transition: background 0.15s ease, transform 0.12s ease;
 }
 
 .workspace-topbar__action:hover {
   background: var(--bar-accent-hover);
+}
+
+.workspace-topbar__action--incident {
+  background: #be123c;
+  color: #fff;
+  box-shadow: 0 2px 6px rgb(190 18 60 / 22%);
+}
+
+.workspace-topbar__action--incident:hover {
+  background: #9f1239;
 }
 
 [data-role="technician"] .workspace-topbar__action {
@@ -440,6 +465,7 @@
   }
 
   .workspace-topbar__identity,
+  .workspace-topbar__secondary-action span,
   .workspace-topbar__action span {
     display: none;
   }
@@ -540,6 +566,7 @@
 }
 
 @media (max-width: 389px) {
+  .workspace-topbar__secondary-action span,
   .workspace-topbar__action span {
     display: none;
   }

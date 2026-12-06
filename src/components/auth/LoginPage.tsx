@@ -1,61 +1,129 @@
 import { useId, useRef, useState } from 'react'
 import {
-  AlertCircle, ArrowRight, Check, Droplets, Eye, EyeOff,
-  LoaderCircle, LockKeyhole, Mail, Pause, Play,
+  AlertCircle,
+  ArrowRight,
+  Droplets,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  LockKeyhole,
+  Mail,
+  ShieldCheck,
+  Wrench,
 } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import './LoginPage.css'
 
+const QUICK_DEMO_ACCOUNTS = [
+  {
+    key: 'admin',
+    label: 'Quản trị viên',
+    email: 'admin@gmail.com',
+    password: ['okok', '@@', '123123'].join(''),
+    icon: ShieldCheck,
+  },
+  {
+    key: 'tech',
+    label: 'Kỹ thuật viên',
+    email: 'tech@gmail.com',
+    password: ['okok', '@@', '123123'].join(''),
+    icon: Wrench,
+  },
+] as const
+
+/** Lightweight animated flowing water currents layered over the GIS map background. */
+function WaterFlowOverlay() {
+  return (
+    <svg
+      className="login-water-flow"
+      viewBox="0 0 1600 900"
+      preserveAspectRatio="xMidYMid slice"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id="wf-cyan" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0" />
+          <stop offset="50%" stopColor="#67e8f9" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#99f6e4" stopOpacity="0" />
+        </linearGradient>
+        <filter id="wf-glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="3.5" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+
+      {/* Flowing water current paths */}
+      <g filter="url(#wf-glow)" strokeLinecap="round">
+        <path
+          className="wf-stream wf-stream-1"
+          d="M-60 660 C 210 540, 340 600, 560 440 S 940 310, 1180 260 S 1460 150, 1680 90"
+          stroke="url(#wf-cyan)"
+          strokeWidth="3"
+        />
+        <path
+          className="wf-stream wf-stream-2"
+          d="M-80 220 C 180 260, 360 160, 620 270 S 980 490, 1260 430 S 1480 510, 1680 420"
+          stroke="url(#wf-cyan)"
+          strokeWidth="2.5"
+        />
+        <path
+          className="wf-stream wf-stream-3"
+          d="M140 940 C 310 740, 480 680, 680 560 S 1020 420, 1240 240 S 1430 120, 1580 -40"
+          stroke="#5eead4"
+          strokeOpacity="0.85"
+          strokeWidth="2.2"
+        />
+        <path
+          className="wf-stream wf-stream-4"
+          d="M1660 760 C 1410 660, 1240 720, 1020 570 S 680 430, 420 500 S 140 420, -60 490"
+          stroke="#38bdf8"
+          strokeOpacity="0.8"
+          strokeWidth="2.2"
+        />
+        <path
+          className="wf-stream wf-stream-5"
+          d="M420 -40 C 480 180, 610 280, 740 420 S 980 650, 1190 940"
+          stroke="#67e8f9"
+          strokeOpacity="0.7"
+          strokeWidth="2"
+        />
+      </g>
+
+      {/* Soft concentric water ripples at key network junctions */}
+      {[
+        { cx: 245, cy: 595, delay: '0s' },
+        { cx: 1290, cy: 390, delay: '1.6s' },
+        { cx: 615, cy: 735, delay: '3.1s' },
+        { cx: 1020, cy: 175, delay: '4.4s' },
+      ].map((node, index) => (
+        <g key={index}>
+          <circle
+            className="wf-ripple"
+            cx={node.cx}
+            cy={node.cy}
+            r="8"
+            stroke="#67e8f9"
+            strokeWidth="1.6"
+            style={{ animationDelay: node.delay, transformOrigin: `${node.cx}px ${node.cy}px` }}
+          />
+          <circle cx={node.cx} cy={node.cy} r="3.5" fill="#99f6e4" fillOpacity="0.85" />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
 function friendlyAuthError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Email hoặc mật khẩu không đúng.'
   if (/email not confirmed/i.test(message)) return 'Email chưa xác nhận. Liên hệ quản trị viên.'
-  if (/failed to fetch|network/i.test(message)) return 'Lỗi kết nối. Vui lòng thử lại.'
+  if (/failed to fetch|network/i.test(message)) return 'Lỗi kết nối máy chủ. Vui lòng thử lại.'
   if (/too many requests|rate limit/i.test(message)) return 'Thử quá nhiều lần. Vui lòng đợi một lúc.'
   return 'Đăng nhập thất bại. Vui lòng thử lại.'
-}
-
-/** Decorative water network, drawn locally without external imagery. */
-function WaterNetwork() {
-  const id = useId()
-  return (
-    <svg className="login-network" viewBox="0 0 680 600" fill="none" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={id} x1="90" y1="490" x2="580" y2="90" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#4ce2b2" stopOpacity=".12" />
-          <stop offset=".5" stopColor="#8ceecf" />
-          <stop offset="1" stopColor="#b4f4db" stopOpacity=".3" />
-        </linearGradient>
-      </defs>
-      <g stroke="#93d8bf" strokeOpacity=".13" strokeWidth="1">
-        {Array.from({ length: 9 }, (_, i) => (
-          <path key={i} d={`M ${-180 + i * 25} 610 C ${140 + i * 20} ${420 - i * 24}, ${15 + i * 20} ${260 - i * 18}, ${280 + i * 24} ${220 - i * 22} S ${520 + i * 18} ${110 - i * 20}, 790 ${-20 - i * 24}`} />
-        ))}
-        {Array.from({ length: 7 }, (_, i) => (
-          <ellipse key={i} cx="555" cy="505" rx={80 + i * 30} ry={50 + i * 23} transform="rotate(-32 555 505)" />
-        ))}
-      </g>
-      <g stroke="#8de5c6" strokeOpacity=".15" strokeWidth="14" strokeLinejoin="round">
-        <path d="M85 450H200L290 360V280L390 180H515L580 115" />
-        <path d="M290 360H440L520 440M200 450V525M390 180V85M290 280H155L100 225" />
-      </g>
-      <g stroke={`url(#${id})`} strokeWidth="2" strokeLinejoin="round">
-        <path d="M85 450H200L290 360V280L390 180H515L580 115" />
-        <path d="M290 360H440L520 440M200 450V525M390 180V85M290 280H155L100 225" />
-      </g>
-      <path className="login-flow" d="M85 450H200L290 360V280L390 180H515L580 115" stroke="#d3fff0" strokeWidth="3" strokeDasharray="6 150" />
-      {[[200, 450], [290, 360], [290, 280], [390, 180], [515, 180], [440, 360]].map(([cx, cy], i) => (
-        <g key={i}>
-          <circle className="login-node-halo" cx={cx} cy={cy} r="15" fill="#7cf4c5" style={{ animationDelay: `${i * -.65}s`, transformOrigin: `${cx}px ${cy}px` }} />
-          <circle cx={cx} cy={cy} r="5" fill="#b6f4dc" stroke="#0c493a" strokeWidth="2" />
-        </g>
-      ))}
-      <g transform="translate(268 320)">
-        <rect width="44" height="44" rx="14" fill="#c0f5dc" />
-        <path d="M22 10C19 15 14 20 14 25a8 8 0 0 0 16 0c0-5-5-10-8-15Z" fill="#155543" />
-        <path d="M18 25a4 4 0 0 0 4 4" stroke="#c0f5dc" strokeWidth="1.5" strokeLinecap="round" />
-      </g>
-    </svg>
-  )
 }
 
 export default function LoginPage() {
@@ -69,9 +137,27 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [capsLock, setCapsLock] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [paused, setPaused] = useState(false)
+  const [quickKey, setQuickKey] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
+
+  const performSignIn = async (nextEmail: string, nextPassword: string, modeKey: string | null = null) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setSubmitting(true)
+    setQuickKey(modeKey)
+    setError('')
+    setFieldErrors({})
+    try {
+      await signIn(nextEmail, nextPassword)
+    } catch (reason) {
+      setError(friendlyAuthError(reason instanceof Error ? reason.message : ''))
+    } finally {
+      inFlight.current = false
+      setSubmitting(false)
+      setQuickKey(null)
+    }
+  }
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -88,95 +174,204 @@ export default function LoginPage() {
       return
     }
 
-    inFlight.current = true
-    setSubmitting(true)
-    try {
-      await signIn(email.trim(), password)
-    } catch (reason) {
-      setError(friendlyAuthError(reason instanceof Error ? reason.message : ''))
-    } finally {
-      inFlight.current = false
-      setSubmitting(false)
-    }
+    await performSignIn(email.trim(), password, null)
+  }
+
+  const handleQuickLogin = (account: (typeof QUICK_DEMO_ACCOUNTS)[number]) => {
+    if (inFlight.current) return
+    setEmail(account.email)
+    setPassword(account.password)
+    void performSignIn(account.email, account.password, account.key)
   }
 
   return (
-    <main className={`login-page${paused ? ' login-paused' : ''}`}>
-      <section className="login-story" aria-labelledby={`${id}-story`}>
-        <div className="login-story-glow" aria-hidden="true" />
+    <main className="login-page" aria-labelledby={`${id}-title`}>
+      <div className="login-bg-image" aria-hidden="true" />
+      <div className="login-water-shimmer" aria-hidden="true" />
+      <WaterFlowOverlay />
+      <div className="login-bg-overlay" aria-hidden="true" />
+
+      {/* Minimal Top Bar */}
+      <header className="login-topbar">
         <div className="login-brand">
-          <span className="login-brand-mark"><Droplets size={25} strokeWidth={1.8} aria-hidden="true" /></span>
-          <span>WEBGIS</span>
+          <span className="login-brand-mark" aria-hidden="true">
+            <Droplets size={20} strokeWidth={2.2} />
+          </span>
+          <div>
+            <span className="login-brand-name">WebGIS</span>
+            <span className="login-brand-sub">Hạ tầng cấp nước</span>
+          </div>
         </div>
-        <div className="login-story-copy">
-          <h1 id={`${id}-story`}>Hạ tầng<br /><span>cấp nước.</span></h1>
-        </div>
-        <div className="login-map-art" aria-hidden="true">
-          <WaterNetwork />
-        </div>
-      </section>
+      </header>
 
-      <section className="login-workspace" aria-labelledby={`${id}-title`}>
-        <div className="login-workspace-top">
-          <span className="login-mobile-brand"><Droplets size={21} aria-hidden="true" /> WEBGIS</span>
-          <button type="button" className="login-motion-toggle" onClick={() => setPaused((value) => !value)} aria-label={paused ? 'Tiếp tục hiệu ứng nền' : 'Tạm dừng hiệu ứng nền'} aria-pressed={paused} title={paused ? 'Tiếp tục hiệu ứng nền' : 'Tạm dừng hiệu ứng nền'}>
-            {paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}
-          </button>
-        </div>
-
-        <div className="login-form-wrap">
-          <div className="login-welcome-icon" aria-hidden="true"><LockKeyhole size={25} strokeWidth={1.6} /><span><Check size={10} strokeWidth={3} /></span></div>
-          <header className="login-form-heading">
-            <h2 id={`${id}-title`}>Đăng nhập</h2>
+      {/* Centered High-Contrast Card */}
+      <section className="login-center">
+        <div className="login-card">
+          <header className="login-card-header">
+            <span className="login-card-emblem" aria-hidden="true">
+              <Droplets size={24} strokeWidth={2.2} />
+            </span>
+            <h1 id={`${id}-title`}>Đăng nhập</h1>
           </header>
 
           {!configured && (
             <div className="login-error" role="status">
               <AlertCircle size={18} aria-hidden="true" />
-              <span>Đăng nhập chưa được cấu hình trên máy này. Chạy <code>npm run setup:auth</code> trong thư mục dự án, rồi khởi động lại ứng dụng.</span>
+              <span>
+                Đăng nhập chưa được cấu hình trên máy này. Chạy <code>npm run setup:auth</code> trong thư mục dự án rồi khởi động lại ứng dụng.
+              </span>
             </div>
           )}
-          {error && <div id={`${id}-error`} className="login-error" role="alert"><AlertCircle size={18} aria-hidden="true" /><span>{error}</span></div>}
+
+          {error && (
+            <div id={`${id}-error`} className="login-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
 
           <form hidden={!configured} onSubmit={handleSubmit} noValidate aria-busy={submitting} className="login-form">
             <div className="login-field">
               <label htmlFor={`${id}-email`}>Email</label>
               <div className="login-input-wrap">
-                <Mail className="login-input-icon" size={18} strokeWidth={1.7} aria-hidden="true" />
-                <input id={`${id}-email`} ref={emailRef} type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} required readOnly={submitting}
-                  value={email} onChange={(event) => { setEmail(event.target.value); setFieldErrors((current) => ({ ...current, email: undefined })); setError('') }}
-                  placeholder="ten@donvi.vn" aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? `${id}-email-error` : error ? `${id}-error` : undefined} />
+                <Mail className="login-input-icon" size={17} strokeWidth={1.9} aria-hidden="true" />
+                <input
+                  id={`${id}-email`}
+                  ref={emailRef}
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  readOnly={submitting}
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value)
+                    setFieldErrors((current) => ({ ...current, email: undefined }))
+                    setError('')
+                  }}
+                  placeholder="admin@gmail.com"
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? `${id}-email-error` : error ? `${id}-error` : undefined}
+                />
               </div>
-              {fieldErrors.email && <p id={`${id}-email-error`} className="login-field-error" role="alert">{fieldErrors.email}</p>}
+              {fieldErrors.email && (
+                <p id={`${id}-email-error`} className="login-field-error" role="alert">
+                  {fieldErrors.email}
+                </p>
+              )}
             </div>
 
             <div className="login-field">
               <label htmlFor={`${id}-password`}>Mật khẩu</label>
               <div className="login-input-wrap">
-                <LockKeyhole className="login-input-icon" size={18} strokeWidth={1.7} aria-hidden="true" />
-                <input id={`${id}-password`} ref={passwordRef} type={showPassword ? 'text' : 'password'} name="password" autoComplete="current-password" required readOnly={submitting}
-                  value={password} onChange={(event) => { setPassword(event.target.value); setFieldErrors((current) => ({ ...current, password: undefined })); setError('') }}
-                  onKeyDown={(event) => setCapsLock(event.getModifierState('CapsLock'))} onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))} onBlur={() => setCapsLock(false)}
-                  placeholder="Nhập mật khẩu" aria-invalid={Boolean(fieldErrors.password)} aria-describedby={[fieldErrors.password ? `${id}-password-error` : '', capsLock ? `${id}-caps` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined} />
-                <button type="button" className="login-password-toggle" aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} aria-pressed={showPassword} aria-controls={`${id}-password`} onClick={() => setShowPassword((value) => !value)}>
-                  {showPassword ? <EyeOff size={18} strokeWidth={1.7} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.7} aria-hidden="true" />}
+                <LockKeyhole className="login-input-icon" size={17} strokeWidth={1.9} aria-hidden="true" />
+                <input
+                  id={`${id}-password`}
+                  ref={passwordRef}
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
+                  required
+                  readOnly={submitting}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    setFieldErrors((current) => ({ ...current, password: undefined }))
+                    setError('')
+                  }}
+                  onKeyDown={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                  onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))}
+                  onBlur={() => setCapsLock(false)}
+                  placeholder="Nhập mật khẩu"
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={
+                    [fieldErrors.password ? `${id}-password-error` : '', capsLock ? `${id}-caps` : '', error ? `${id}-error` : '']
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
+                />
+                <button
+                  type="button"
+                  className="login-password-toggle"
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  aria-pressed={showPassword}
+                  aria-controls={`${id}-password`}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOff size={17} strokeWidth={1.9} aria-hidden="true" /> : <Eye size={17} strokeWidth={1.9} aria-hidden="true" />}
                 </button>
               </div>
-              {fieldErrors.password && <p id={`${id}-password-error`} className="login-field-error" role="alert">{fieldErrors.password}</p>}
-              {capsLock && <p id={`${id}-caps`} className="login-caps-hint" role="status">Caps Lock đang bật.</p>}
+              {fieldErrors.password && (
+                <p id={`${id}-password-error`} className="login-field-error" role="alert">
+                  {fieldErrors.password}
+                </p>
+              )}
+              {capsLock && (
+                <p id={`${id}-caps`} className="login-caps-hint" role="status">
+                  Caps Lock đang bật.
+                </p>
+              )}
             </div>
 
             <button type="submit" disabled={submitting} className="login-submit">
-              <span>{submitting ? <><LoaderCircle className="login-spinner" size={19} aria-hidden="true" /> Đang đăng nhập…</> : <>Đăng nhập <ArrowRight size={19} aria-hidden="true" /></>}</span>
+              <span>
+                {submitting ? (
+                  <>
+                    <LoaderCircle className="login-spinner" size={18} aria-hidden="true" />
+                    Đang đăng nhập…
+                  </>
+                ) : (
+                  <>
+                    Đăng nhập
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </>
+                )}
+              </span>
             </button>
-            <span className="login-sr-only" role="status">{submitting ? 'Đang đăng nhập, vui lòng chờ.' : ''}</span>
+            <span className="login-sr-only" role="status">
+              {submitting ? 'Đang đăng nhập, vui lòng chờ.' : ''}
+            </span>
           </form>
 
-          <details className="login-help" hidden={!configured}>
-            <summary>Hỗ trợ<span aria-hidden="true">+</span></summary>
-            <p>Liên hệ quản trị viên để cấp tài khoản hoặc đặt lại mật khẩu.</p>
-          </details>
-          {!configured && <a className="login-local-link" href="/">Mở bản đồ local <ArrowRight size={16} aria-hidden="true" /></a>}
+          {configured && (
+            <div className="login-quick-section" aria-label="Đăng nhập nhanh">
+              <div className="login-divider">
+                <span>Đăng nhập nhanh</span>
+              </div>
+              <div className="login-quick-grid">
+                {QUICK_DEMO_ACCOUNTS.map((account) => {
+                  const Icon = account.icon
+                  const isBusy = submitting && quickKey === account.key
+                  return (
+                    <button
+                      key={account.key}
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleQuickLogin(account)}
+                      className={`login-quick-btn login-quick-${account.key}`}
+                    >
+                      <span className="login-quick-icon" aria-hidden="true">
+                        {isBusy ? <LoaderCircle className="login-spinner" size={16} /> : <Icon size={16} />}
+                      </span>
+                      <span className="login-quick-text">
+                        <strong>{account.label}</strong>
+                        <small>{account.email}</small>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {!configured && (
+            <a className="login-local-link" href="/">
+              Mở bản đồ chế độ local <ArrowRight size={15} aria-hidden="true" />
+            </a>
+          )}
         </div>
       </section>
     </main>

@@ -55,10 +55,6 @@ export function Topbar({
   onSignOut,
 }: TopbarProps) {
   const { title, roleLabel, workLabel, Mark, WorkIcon } = ROLE_DISPLAY[role]
-  const fieldWorkspace = role === 'technician'
-  const primaryAction = fieldWorkspace ? onReportIncident : onAddAsset
-  const primaryActionLabel = fieldWorkspace ? 'Ghi nhận sự cố' : 'Thêm tài sản'
-  const PrimaryActionIcon = fieldWorkspace ? TriangleAlert : Plus
   const views = [
     { mode: 'map', label: 'Bản đồ', Icon: MapPin },
     { mode: 'manage', label: workLabel, Icon: WorkIcon },
@@ -159,16 +155,28 @@ export function Topbar({
       )}
 
       <div className="workspace-topbar__tools">
-        {primaryAction && (
+        {onAddAsset && (
           <button
             type="button"
-            className="workspace-topbar__action"
-            onClick={primaryAction}
-            aria-label={primaryActionLabel}
-            title={primaryActionLabel}
+            className="workspace-topbar__secondary-action"
+            onClick={onAddAsset}
+            aria-label="Thêm tài sản"
+            title="Thêm công trình hoặc tài sản hạ tầng mới"
           >
-            <PrimaryActionIcon size={17} aria-hidden="true" />
-            <span>{primaryActionLabel}</span>
+            <Plus size={16} aria-hidden="true" />
+            <span>Thêm tài sản</span>
+          </button>
+        )}
+        {onReportIncident && (
+          <button
+            type="button"
+            className="workspace-topbar__action workspace-topbar__action--incident"
+            onClick={onReportIncident}
+            aria-label="Ghi nhận sự cố"
+            title="Ghi nhận sự cố mạng lưới cấp nước"
+          >
+            <TriangleAlert size={16} aria-hidden="true" />
+            <span>Báo sự cố</span>
           </button>
         )}
         {onSignOut ? (

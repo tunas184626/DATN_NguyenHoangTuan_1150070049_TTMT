@@ -2,6 +2,10 @@
 
 ## Chạy local
 
+Để chạy cả dự án với tài khoản quản trị mặc định của project, mở Docker Desktop rồi chạy `npm.cmd run dev:local` ở thư mục gốc. Lệnh dùng cấu hình công khai trong `.env.example` và PostGIS local. UID quản trị được thêm khi chưa có trong `app_users`. Các tài khoản đã có giữ nguyên vai trò và trạng thái hiện tại.
+
+Để khởi động từng thành phần với cấu hình riêng:
+
 ```powershell
 Copy-Item backend/.env.example backend/.env
 docker compose up -d postgres
@@ -53,6 +57,10 @@ GET /api/assets?bbox=minLng,minLat,maxLng,maxLat&zoom=12&limit=1000
 - `GET /api/assets/:id` luôn trả geometry đầy đủ để xem/cập nhật chính xác.
 - Nếu vùng nhìn có hơn 1.000 đối tượng, giao diện yêu cầu phóng to thay vì âm thầm tải khối dữ liệu quá lớn.
 
+## Tra địa chỉ từ tọa độ
+
+`POST /api/geocoding/reverse` nhận `latitude` và `longitude` WGS84 sau khi phiếu nhận được vị trí ghim hoặc khi người dùng bấm **Tra lại địa chỉ**. API dùng Photon với dữ liệu OpenStreetMap. `GEOCODING_URL` trong `backend/.env` có thể trỏ đến một máy chủ Photon riêng. Lệnh chạy local dùng mặc định đã có sẵn và cần Internet để tra địa chỉ.
+
 ## Supabase Auth
 
 Tạo file `.env` ở repository root:
@@ -75,11 +83,15 @@ npm run supabase:check
 
 Seed xử lý 1.846 đối tượng WGS84, gồm 3 nhà máy nước, 8 hồ nước thô, 416 tuyến ống, 1.393 đối tượng kênh/thủy lợi, 18 khu vực cấp nước và 8 đối tượng ranh giới. Import dùng `asset_code` nguồn làm khóa, chỉ cập nhật hồ sơ CAD còn nguyên từ lần seed trước và giữ các chỉnh sửa nghiệp vụ.
 
-Sau khi tạo tài khoản trong Supabase Authentication, cấp quyền ứng dụng bằng UUID của tài khoản:
+Sau khi tạo tài khoản, mở **Supabase Authentication → Users** trong project mà frontend và backend đang dùng rồi sao chép **User UID**. Các lệnh PowerShell dưới đây chạy ở thư mục gốc. Chạy lệnh kiểm tra để xem vai trò hiện tại, rồi chạy lệnh cấp quyền nếu cần cấp vai trò quản trị viên.
 
 ```powershell
-npm --prefix backend run user:bootstrap -- --user=<UUID> --name="Quản trị viên" --role=admin
+$adminUid = (Read-Host 'Dan User UID cua tai khoan admin').Trim()
+npm.cmd --prefix backend run user:bootstrap -- "--user=$adminUid" --check
+npm.cmd --prefix backend run user:bootstrap -- "--user=$adminUid" "--name=Quan tri vien" "--role=admin"
 ```
+
+Quyền được lưu trong `app_users` của database mà backend đang dùng. Với Docker PostGIS local, mỗi máy có database riêng và cần cấp quyền trên máy đó. Kiểm tra `http://localhost:5173/api/health/ready` để xác nhận frontend kết nối được API và PostGIS. Sau khi cấp quyền thành công, bấm **Kiểm tra lại** trên màn hình đăng nhập.
 
 - `admin`, `manager`: được thêm/cập nhật tài sản.
 - `admin`, `manager`, `technician`: được ghi nhận và chuyển trạng thái sự cố.

@@ -56,6 +56,12 @@ const WORKFLOW_STEPS: Array<{ status: IncidentWorkflowStatus; label: string }> =
   { status: 'resolved', label: 'Hoàn tất' },
 ]
 
+const QUICK_WORKFLOW_NOTES = [
+  'Đã khóa van cô lập, hàn khắc phục điểm rò rỉ và cấp nước ổn định.',
+  'Đã kiểm tra áp lực đầu tuyến, xả khí và điều tiết lưu lượng bình thường.',
+  'Đã thay phụ kiện hư hỏng tại hiện trường và nghiệm thu vận hành.',
+]
+
 function historyLabel(item: IncidentHistoryItem): string {
   if (item.eventType === 'created') return 'Đã ghi nhận sự cố'
   if (item.eventType === 'assignment_changed') return 'Đã phân công người xử lý'
@@ -347,22 +353,39 @@ export function IncidentWorkflowPanel({
                   maxLength={2000}
                   placeholder="Ghi kết quả khắc phục, lý do chuyển trạng thái hoặc cảnh báo…"
                 />
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Bắt buộc ghi kết quả khi hoàn tất hoặc nâng mức cảnh báo.
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                  <span className="text-[10.5px] font-medium text-slate-500">Mẫu nhanh:</span>
+                  {QUICK_WORKFLOW_NOTES.map((sample, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setNote(sample)}
+                      title={sample}
+                      className="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-medium text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {needsAssigneeBeforeStart && (
+              {needsAssigneeBeforeStart && !assignee.trim() && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
-                  Cần phân công người phụ trách trước khi chuyển sang Đang xử lý.
+                  Chọn người xử lý ở mục Phân công bên dưới rồi bấm Bắt đầu xử lý.
                 </p>
               )}
 
               <div className="flex flex-wrap gap-2">
                 {NEXT_ACTIONS[incident.properties.status].map((action) => {
+                  const canAutoAssignAndStart =
+                    action.status === 'in_progress' &&
+                    incident.properties.status === 'new' &&
+                    needsAssigneeBeforeStart &&
+                    canAssign &&
+                    Boolean(assignee.trim())
                   const disabled = Boolean(busy)
                     || (action.status === 'resolved' && !note.trim())
-                    || (action.status === 'in_progress' && needsAssigneeBeforeStart)
+                    || (action.status === 'in_progress' && needsAssigneeBeforeStart && !canAutoAssignAndStart)
 
                   const buttonClass = action.status === 'resolved'
                     ? 'inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
@@ -375,17 +398,24 @@ export function IncidentWorkflowPanel({
                       key={action.status}
                       type="button"
                       disabled={disabled}
-                      title={action.status === 'in_progress' && needsAssigneeBeforeStart
-                        ? 'Phân công người phụ trách trước khi bắt đầu xử lý'
+                      title={action.status === 'in_progress' && needsAssigneeBeforeStart && !canAutoAssignAndStart
+                        ? 'Chọn người phụ trách ở mục bên dưới trước khi bắt đầu xử lý'
                         : undefined}
                       className={buttonClass}
                       onClick={() => void run(`status-${action.status}`, async () => {
+                        if (canAutoAssignAndStart) {
+                          await onAssign(assignee.trim(), note)
+                        }
                         await onTransition(action.status, note)
                         setNote('')
                       })}
                     >
                       <CheckCircle2 className="size-3.5 shrink-0" />
-                      {busy === `status-${action.status}` ? 'Đang cập nhật...' : action.label}
+                      {busy === `status-${action.status}`
+                        ? 'Đang cập nhật...'
+                        : canAutoAssignAndStart
+                          ? 'Phân công & Bắt đầu xử lý'
+                          : action.label}
                     </button>
                   )
                 })}

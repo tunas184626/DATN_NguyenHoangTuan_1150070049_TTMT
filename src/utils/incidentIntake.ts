@@ -21,7 +21,12 @@ export function readIncidentIntake(value: unknown): IncidentIntake | null {
     || typeof item.serviceImpact !== 'string' || !Object.hasOwn(SERVICE_IMPACT_LABELS, item.serviceImpact)
     || typeof item.initialResponse !== 'string' || typeof item.detectedAt !== 'string'
     || !Number.isFinite(Date.parse(item.detectedAt)) || item.locationConfirmed !== true) return null
-  return item as unknown as IncidentIntake
+  const intake = item as unknown as IncidentIntake
+  if (item.deviceLocation === undefined) return intake
+  const fix = intake.deviceLocation
+  if (fix && Number.isFinite(fix.accuracyMeters) && fix.accuracyMeters > 0
+    && typeof fix.capturedAt === 'string' && Number.isFinite(Date.parse(fix.capturedAt))) return intake
+  return { ...intake, deviceLocation: undefined }
 }
 
 /** datetime-local uses the operator's local clock, never UTC midnight. */

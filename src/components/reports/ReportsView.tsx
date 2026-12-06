@@ -49,6 +49,33 @@ function defaultFilters(): ReportFilters {
   return { from: inputDate(from), to, region: '' }
 }
 
+type ReportPresetKey = '30d' | '3m' | '6m' | 'ytd'
+
+const REPORT_PRESETS: Array<{ key: ReportPresetKey; label: string }> = [
+  { key: '30d', label: '30 ngày qua' },
+  { key: '3m', label: '3 tháng' },
+  { key: '6m', label: '6 tháng' },
+  { key: 'ytd', label: 'Năm nay' },
+]
+
+function buildPresetRange(preset: ReportPresetKey): { from: string; to: string } {
+  const to = inputDate(new Date())
+  const calendar = new Date(`${to}T00:00:00Z`)
+  if (preset === '30d') {
+    const from = new Date(calendar.getTime() - 29 * 86_400_000)
+    return { from: inputDate(from), to }
+  }
+  if (preset === '3m') {
+    const from = new Date(Date.UTC(calendar.getUTCFullYear(), calendar.getUTCMonth() - 2, 1))
+    return { from: inputDate(from), to }
+  }
+  if (preset === 'ytd') {
+    return { from: `${calendar.getUTCFullYear()}-01-01`, to }
+  }
+  const from = new Date(Date.UTC(calendar.getUTCFullYear(), calendar.getUTCMonth() - 5, 1))
+  return { from: inputDate(from), to }
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) return 'Không có dữ liệu'
   const date = new Date(value)
@@ -171,6 +198,18 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
     void fetchReport(next)
   }
 
+  const handleSelectPreset = (preset: ReportPresetKey) => {
+    const range = buildPresetRange(preset)
+    const next: ReportFilters = { ...range, region: draftFilters.region.trim() }
+    setDraftFilters(next)
+    void fetchReport(next)
+  }
+
+  const hasPendingFilterChanges =
+    draftFilters.from !== appliedFilters.from ||
+    draftFilters.to !== appliedFilters.to ||
+    draftFilters.region.trim() !== appliedFilters.region
+
   const handlePrint = () => {
     const nextIssuedAt = new Date().toISOString()
     setIssuedAt(nextIssuedAt)
@@ -190,12 +229,52 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
             <h1 className="text-base font-bold text-slate-800">Báo cáo vận hành</h1>
             <p className="mt-0.5 text-xs text-slate-500">Theo dõi tiến độ xử lý, ảnh hưởng cấp nước và đối soát hồ sơ theo kỳ.</p>
           </div>
-          <button type="button" onClick={handlePrint} disabled={loading} className="primary-btn disabled:opacity-50">
-            <Download className="mr-2 size-4" /> Xuất PDF
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <nav className="flex gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1" aria-label="Nội dung báo cáo">
+              {([['summary', 'Tổng quan & xu hướng'], ['ledger', 'Sổ chi tiết & CSV']] as const).map(([key, title]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={view === key}
+                  onClick={() => setView(key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    view === key ? 'bg-white text-water-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {title}
+                </button>
+              ))}
+            </nav>
+            <button type="button" onClick={handlePrint} disabled={loading} className="primary-btn !h-9 !px-3.5 !text-xs disabled:opacity-50">
+              <Download className="mr-1.5 size-4" /> Xuất PDF
+            </button>
+          </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1.4fr_auto_auto]">
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+          <span className="mr-1 text-xs font-semibold text-slate-500">Kỳ báo cáo nhanh:</span>
+          {REPORT_PRESETS.map((preset) => {
+            const range = buildPresetRange(preset.key)
+            const active = appliedFilters.from === range.from && appliedFilters.to === range.to
+            return (
+              <button
+                key={preset.key}
+                type="button"
+                disabled={loading}
+                onClick={() => handleSelectPreset(preset.key)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  active
+                    ? 'border-water-600 bg-water-600 text-white shadow-sm'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-water-300 hover:bg-water-50 hover:text-water-800'
+                }`}
+              >
+                {preset.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_1.4fr_auto_auto]">
           <label>
             <span className="field-label"><CalendarRange className="mr-1 inline size-3.5" />Từ ngày</span>
             <input type="date" className="field-input" value={draftFilters.from} onChange={(event) => setDraftFilters((current) => ({ ...current, from: event.target.value }))} />
@@ -206,14 +285,33 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
           </label>
           <label>
             <span className="field-label"><MapPin className="mr-1 inline size-3.5" />Khu vực</span>
-            <input className="field-input" list="report-region-suggestions" value={draftFilters.region} placeholder="Nhập xã, huyện hoặc địa chỉ..." onChange={(event) => setDraftFilters((current) => ({ ...current, region: event.target.value }))} />
+            <input
+              className="field-input"
+              list="report-region-suggestions"
+              value={draftFilters.region}
+              placeholder="Nhập xã, huyện hoặc địa chỉ..."
+              onChange={(event) => setDraftFilters((current) => ({ ...current, region: event.target.value }))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  handleApply()
+                }
+              }}
+            />
             <datalist id="report-region-suggestions">
               {regionSuggestions.map((region) => <option key={region} value={region} />)}
             </datalist>
           </label>
-          <button type="button" onClick={handleApply} disabled={loading} className="primary-btn self-end disabled:cursor-wait disabled:opacity-60">
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={loading}
+            className={`primary-btn self-end disabled:cursor-wait disabled:opacity-60 ${
+              hasPendingFilterChanges ? 'ring-2 ring-water-300 ring-offset-1' : ''
+            }`}
+          >
             {loading ? <RefreshCw className="mr-2 size-4 animate-spin" /> : <Filter className="mr-2 size-4" />}
-            {loading ? 'Đang tải' : 'Áp dụng'}
+            {loading ? 'Đang tải' : hasPendingFilterChanges ? 'Áp dụng lọc *' : 'Áp dụng'}
           </button>
           <button type="button" onClick={handleReset} disabled={loading} className="ghost-btn self-end">Đặt lại</button>
         </div>
@@ -251,10 +349,6 @@ export default function ReportsView({ data, dataSourceMode, preparedBy }: Report
         </section>
 
         <ReportBusiness report={report} />
-
-        <nav className="report-no-print flex gap-1 rounded-lg border border-slate-200 bg-white p-1" aria-label="Nội dung báo cáo">
-          {([['summary', 'Tổng quan & xu hướng'], ['ledger', 'Sổ chi tiết & CSV']] as const).map(([key, title]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)} className={`rounded-md px-4 py-2 text-sm font-semibold ${view === key ? 'bg-water-50 text-water-800' : 'text-slate-500 hover:bg-slate-50'}`}>{title}</button>)}
-        </nav>
 
         {view === 'ledger' && <ReportIncidentLedger key={`${JSON.stringify(appliedFilters)}-${report.trace.source}`} data={data} filters={appliedFilters} database={report.trace.source === 'database'} />}
 

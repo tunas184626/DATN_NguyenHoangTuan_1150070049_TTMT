@@ -36,6 +36,7 @@ import {
 } from '../../utils/status'
 import { IncidentWorkflowPanel } from './IncidentWorkflowPanel'
 import { isLocalDraft } from '../../services/localDraftStore'
+import { formatLocationAccuracy } from '../../utils/deviceLocation'
 import {
   DETECTION_CHANNEL_LABELS,
   readIncidentIntake,
@@ -384,6 +385,8 @@ export function IncidentDetailTabs({
                   <p className="mt-0.5 text-[13px] font-medium text-slate-800">
                     {props.address || 'Chưa có địa chỉ cụ thể'}
                   </p>
+                  {intake?.addressSource === 'openstreetmap' && <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer"
+                    className="mt-1 inline-block text-[11px] font-medium text-slate-600 underline underline-offset-2">© OpenStreetMap</a>}
                 </div>
                 <div className="px-3 py-2.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Mô tả hiện trường</p>
@@ -434,6 +437,13 @@ export function IncidentDetailTabs({
                       {formatDateTime(intake.detectedAt)}
                     </p>
                   </div>
+
+                  {intake.deviceLocation && <div className="rounded-lg border border-blue-100 bg-blue-50/50 px-2.5 py-2">
+                    <p className="text-[11px] font-medium text-slate-500">Định vị bằng thiết bị</p>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-800">
+                      Bán kính sai số {formatLocationAccuracy(intake.deviceLocation.accuracyMeters)} · {formatDateTime(intake.deviceLocation.capturedAt)}
+                    </p>
+                  </div>}
 
                   <div className="rounded-lg border border-amber-200/70 bg-amber-50/55 px-2.5 py-2">
                     <p className="text-[11px] font-bold uppercase tracking-wide text-amber-800">Biện pháp ban đầu</p>
